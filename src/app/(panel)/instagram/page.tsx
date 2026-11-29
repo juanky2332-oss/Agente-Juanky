@@ -1,6 +1,7 @@
 "use client";
 import { useMemo, useState } from "react";
-import { useApi, Tarjeta, Boton, Cargando, FalloCarga, Titulo, llamar, avisar } from "@/components/ui";
+import { useApi, Tarjeta, Boton, Cargando, FalloCarga, Titulo, llamar, avisar, Chip } from "@/components/ui";
+import { ComoVamos, PlanMejora, useMejora } from "./Mejora";
 
 // Instagram y web (29-11-2026): el calendario de captación. Lo que sale solo (reels, historias, el agente) y lo que le toca
 // a Juanky cada día, leído del panel SEO. Abrirlo no gasta nada: solo lee la base de datos.
@@ -169,7 +170,10 @@ export default function InstagramPage() {
     }
   };
   const mover = (n: number) => setMes(({ a, m }) => { const x = new Date(Date.UTC(a, m + n, 1)); return { a: x.getUTCFullYear(), m: x.getUTCMonth() }; });
-  const actualizar = () => { recargar(); hoyApi.recargar(); };
+  // 29-11-2026: pestañas: el calendario, los números de cada semana y el plan de mejora
+  const [pestana, setPestana] = useState<"calendario" | "numeros" | "mejora">("calendario");
+  const mejora = useMejora();
+  const actualizar = () => { recargar(); hoyApi.recargar(); mejora.recargar(); };
 
   const huecos = (new Date(Date.UTC(mes.a, mes.m, 1)).getUTCDay() + 6) % 7; // lunes primero
   const celdas = [...Array(huecos).fill(null), ...Array.from({ length: ultimoDia(mes.a, mes.m) }, (_, i) => iso(mes.a, mes.m, i + 1))];
@@ -179,10 +183,17 @@ export default function InstagramPage() {
       <Titulo
         titulo="Instagram y web"
         sub={datos ? `Lo que sale solo y lo que te toca a ti, día a día. Leído a las ${new Date(datos.generado).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Madrid" })}.` : "Lo que sale solo y lo que te toca a ti, día a día."}
-        extra={<Boton tipo="primario" onClick={actualizar} disabled={cargando}>{cargando ? "Actualizando…" : "↻ Actualizar"}</Boton>}
+        extra={<Boton tipo="primario" onClick={actualizar} disabled={cargando || mejora.cargando}>{cargando || mejora.cargando ? "Actualizando…" : "↻ Actualizar"}</Boton>}
       />
+      <div className="flex flex-wrap gap-2" role="tablist">
+        <Chip activo={pestana === "calendario"} onClick={() => setPestana("calendario")}>📅 Calendario</Chip>
+        <Chip activo={pestana === "numeros"} onClick={() => setPestana("numeros")}>📊 Cómo vamos</Chip>
+        <Chip activo={pestana === "mejora"} onClick={() => setPestana("mejora")}>🧭 Plan de mejora</Chip>
+      </div>
+      {pestana === "numeros" && <ComoVamos api={mejora} />}
+      {pestana === "mejora" && <PlanMejora api={mejora} />}
 
-      {error ? <FalloCarga error={error} reintentar={actualizar} /> : !datos ? <Cargando texto="Leyendo el plan de Instagram y web…" /> : (
+      {pestana !== "calendario" ? null : error ? <FalloCarga error={error} reintentar={actualizar} /> : !datos ? <Cargando texto="Leyendo el plan de Instagram y web…" /> : (
         <>
           {datos.avisos.length > 0 && (
             <Tarjeta titulo="⚠️ Para pedirle a Claude con tiempo" className="border-aviso/50">

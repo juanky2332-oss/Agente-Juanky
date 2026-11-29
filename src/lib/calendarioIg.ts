@@ -20,3 +20,7 @@ async function pedir(ruta: string, init?: RequestInit) {
 
 export const leerCalendario = (desde: string, hasta: string) => pedir(`/api/ig/calendario?desde=${desde}&hasta=${hasta}`);
 export const marcarTarea = (b: { id: string; hecho: boolean; area?: string; titulo?: string; desde?: string }) => pedir("/api/ig/calendario", { method: "POST", body: JSON.stringify(b) });
+
+// Plan de mejora y números de cada semana (29-11-2026): /api/ig/mejora del panel SEO, misma clave.
+export const leerMejora = () => pedir("/api/ig/mejora");
+export const marcarPasoMejora = (b: { id: string; paso: number; hecho: boolean; desde?: string }) => pedir("/api/ig/mejora", { method: "POST", body: JSON.stringify(b) });
