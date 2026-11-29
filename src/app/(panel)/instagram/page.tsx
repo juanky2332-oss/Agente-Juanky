@@ -115,7 +115,7 @@ function DetalleDia({ d, cambiar, esHoy }: { d: Dia; cambiar: (t: Tarea) => void
               {d.publicaciones.map((p) => <Publicacion key={p.id} p={p} />)}
               {d.historias.length > 0 && (
                 <div>
-                  <div className="mb-2 text-sm text-txt-2">📲 Historias a las 20:30</div>
+                  <div className="mb-2 text-sm text-txt-2">📲 Historias a las 20:30{d.publicaciones[0] ? ` · preparan ${d.publicaciones[0].tipo === "carrusel" ? "el carrusel" : "el reel"} de las ${d.publicaciones[0].hora} (mismo tema)` : ""}</div>
                   <div className="flex gap-3 overflow-x-auto scroll-fino pb-1">
                     {d.historias.map((h) => (
                       <a key={h.id} href={h.video ?? h.portada ?? "#"} target="_blank" rel="noreferrer" className="w-32 shrink-0" title="Abrir la historia">
