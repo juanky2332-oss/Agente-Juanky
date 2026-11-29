@@ -1,5 +1,6 @@
 "use client";
 import { useMemo, useState } from "react";
+import { PANEL_URL } from "@/lib/panelDatos";
 import { useApi, Tarjeta, Kpi, Boton, Cargando, FalloCarga, Titulo, Chip, Vacio, llamar, avisar, Modal, Campo, inputCls } from "@/components/ui";
 import { BarraPartes, BarrasMes, Donut, useColores, colorSerie } from "@/components/graficas";
 import Programados, { type ProgramadoApi } from "@/components/gastos/Programados";
@@ -175,6 +176,7 @@ export default function Ingresos() {
         sub="Dos canales separados: lo que te paga el taller directamente y lo que te tiene que pagar Flownexion (cuando el cliente paga a Flownexion, ese dinero aún NO es tuyo: Flownexion te lo debe). Lo mismo lo ve el bot (/cobros, /cobrado)."
         extra={
           <span className="flex flex-wrap gap-2">
+            <a href={PANEL_URL} target="_blank" rel="noopener noreferrer" title="Panel con gráficas en Google Sheets (se actualiza solo)" className="pulsable inline-flex items-center gap-1.5 rounded-lg border border-acento/40 bg-acento-suave px-3.5 py-2 text-sm font-medium text-acento hover:border-acento">📊 Panel en Sheets</a>
             <Boton onClick={() => (setMarcados([]), setBloque("pagar"))} title="Por ejemplo: el mantenimiento de agosto a septiembre">📅 Pagar varios meses</Boton>
             <Boton onClick={() => setBloque("reparto")} title="Cambiar tu % en varios ingresos y recalcularlo todo">％ Cambiar reparto</Boton>
             <Boton tipo="primario" onClick={() => setNuevo(formVacio(vista))}>+ Nuevo ingreso</Boton>

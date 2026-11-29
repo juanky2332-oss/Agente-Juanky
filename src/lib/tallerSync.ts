@@ -17,6 +17,7 @@ import { leerRangos, aTabla, aObjeto, col, letra, siguienteId, anadirFilas, modi
 import { AsyncLocalStorage } from "node:async_hooks";
 import { n8n, ErrorN8n, avisarTelegram, escHtml } from "./n8n";
 import { sincronizarFlow } from "./flowSync";
+import { programarPanel } from "./panelIngresos";
 import { aCobro, type Cobro } from "./ingresos";
 import { num, tieneNumero, normaliza, isoAEs, hoyISO } from "./parse";
 
@@ -174,6 +175,7 @@ async function sincronizarHojas() {
     }
   }
   ultimaSync = Date.now();
+  programarPanel(); // el archivo «Panel de ingresos», después de contestar y solo si algo cambió
   if (lineas.length) console.log("[sync]\n" + lineas.join("\n"));
   // Aviso por Telegram de lo que entra desde sus hojas (lo que sale del bot ya lo ha pedido él).
   const aviso = lineas.filter((l) => l.startsWith("hoja → bot") || l.startsWith("⚠️"));
