@@ -77,10 +77,13 @@ export function programarPanel() {
 
 // ─── Montaje: formato, filtros y gráficas (una vez, o para rehacerlo) ─────────────────────
 
+// Tema claro y de mucho contraste: Google Sheets no deja cambiar por API el color del texto de
+// leyendas y etiquetas de las gráficas (sale gris oscuro), así que el fondo tiene que ser claro.
 const C = {
-  fondo: "#0b1020", tarjeta: "#131c33", borde: "#1f2a47", cabecera: "#1a2540", banda: "#0f1629",
-  txt: "#e6ecf8", txt2: "#9fb0d0", txt3: "#6b7a99",
-  cian: "#22d3ee", violeta: "#a78bfa", verde: "#2dd4a0", ambar: "#f5b83d", rojo: "#ff8a8a", azul: "#6b97ff", gris: "#64748b",
+  fondo: "#eef2f7", tarjeta: "#ffffff", borde: "#e2e8f0", cabecera: "#0f172a", banda: "#f6f8fb",
+  noche: "#0b1020", blanco: "#ffffff",
+  txt: "#0f172a", txt2: "#334155", txt3: "#64748b",
+  cian: "#0891b2", violeta: "#7c3aed", verde: "#059669", ambar: "#d97706", rojo: "#dc2626", azul: "#2563eb", gris: "#94a3b8",
   filtro: "#fde68a",
 };
 const rgb = (hex: string) => ({ red: parseInt(hex.slice(1, 3), 16) / 255, green: parseInt(hex.slice(3, 5), 16) / 255, blue: parseInt(hex.slice(5, 7), 16) / 255 });
@@ -208,9 +211,10 @@ export async function montarPanel(): Promise<{ url: string }> {
   req.push(celdas(rango(P, 0, 160, 0, 9), { backgroundColor: rgb(C.fondo), textFormat: texto(C.txt), verticalAlignment: "MIDDLE", wrapStrategy: "CLIP" }, "userEnteredFormat(backgroundColor,textFormat,verticalAlignment,wrapStrategy)"));
   // Cabecera.
   req.push({ mergeCells: { range: rango(P, 1, 2, 1, 7), mergeType: "MERGE_ALL" } }, { mergeCells: { range: rango(P, 2, 3, 1, 7), mergeType: "MERGE_ALL" } });
-  req.push(celdas(rango(P, 1, 2, 1, 7), { textFormat: texto(C.txt, 20, true, "Montserrat") }, "userEnteredFormat.textFormat"));
-  req.push(celdas(rango(P, 2, 3, 1, 7), { textFormat: texto(C.txt3, 9) }, "userEnteredFormat.textFormat"));
-  req.push({ updateBorders: { range: rango(P, 1, 2, 1, 7), bottom: { style: "SOLID_THICK", colorStyle: { rgbColor: rgb(C.cian) } } } });
+  req.push(celdas(rango(P, 1, 3, 1, 7), { backgroundColor: rgb(C.noche), padding: { left: 14 } }, "userEnteredFormat(backgroundColor,padding)"));
+  req.push(celdas(rango(P, 1, 2, 1, 7), { textFormat: texto(C.blanco, 20, true, "Montserrat") }, "userEnteredFormat.textFormat"));
+  req.push(celdas(rango(P, 2, 3, 1, 7), { textFormat: texto("#cbd5e1", 9) }, "userEnteredFormat.textFormat"));
+  req.push({ updateBorders: { range: rango(P, 2, 3, 1, 7), bottom: { style: "SOLID_THICK", colorStyle: { rgbColor: rgb(C.cian) } } } });
   // Filtros.
   req.push(celdas(rango(P, 4, 5, 1, 2), { textFormat: texto(C.txt3, 9, true) }, "userEnteredFormat.textFormat"));
   for (const c of [2, 4]) req.push(celdas(rango(P, 4, 5, c, c + 1), { textFormat: texto(C.txt2, 10), horizontalAlignment: "RIGHT" }, "userEnteredFormat(textFormat,horizontalAlignment)"));
@@ -234,7 +238,7 @@ export async function montarPanel(): Promise<{ url: string }> {
   for (const fila of [10, 28, 43, 58]) req.push(celdas(rango(P, fila, fila + 1, 1, 7), { textFormat: texto(C.txt, 12, true, "Montserrat") }, "userEnteredFormat.textFormat"));
   // Tablas: cabecera, bandas y formatos de número.
   const tabla = (fila0: number, filas: number, cols: number) => {
-    req.push(celdas(rango(P, fila0, fila0 + 1, 1, 1 + cols), { backgroundColor: rgb(C.cabecera), textFormat: texto(C.txt2, 9, true) }, "userEnteredFormat(backgroundColor,textFormat)"));
+    req.push(celdas(rango(P, fila0, fila0 + 1, 1, 1 + cols), { backgroundColor: rgb(C.cabecera), textFormat: texto(C.blanco, 9, true) }, "userEnteredFormat(backgroundColor,textFormat)"));
     req.push({
       addBanding: {
         bandedRange: { range: rango(P, fila0 + 1, fila0 + 1 + filas, 1, 1 + cols), rowProperties: { firstBandColorStyle: { rgbColor: rgb(C.tarjeta) }, secondBandColorStyle: { rgbColor: rgb(C.banda) } } },
@@ -243,6 +247,8 @@ export async function montarPanel(): Promise<{ url: string }> {
   };
   tabla(29, 12, 5); tabla(44, 12, 5); tabla(59, 90, 6);
   req.push(celdas(rango(P, 30, 42, 2, 6), { numberFormat: EUR }, "userEnteredFormat.numberFormat"));
+  req.push(celdas(rango(P, 12, 24, 11, 14), { numberFormat: { type: "NUMBER", pattern: '#,##0" €"' } }, "userEnteredFormat.numberFormat"));
+  req.push(celdas(rango(P, 27, 31, 11, 12), { numberFormat: { type: "NUMBER", pattern: '#,##0" €"' } }, "userEnteredFormat.numberFormat"));
   req.push(celdas(rango(P, 45, 57, 2, 3), { numberFormat: FECHA }, "userEnteredFormat.numberFormat"));
   req.push(celdas(rango(P, 45, 57, 3, 4), { numberFormat: EUR }, "userEnteredFormat.numberFormat"));
   req.push(celdas(rango(P, 60, 150, 3, 4), { numberFormat: FECHA }, "userEnteredFormat.numberFormat"));
@@ -261,20 +267,34 @@ export async function montarPanel(): Promise<{ url: string }> {
         axis: [{ position: "BOTTOM_AXIS", format: ejeTxt }, { position: "LEFT_AXIS", format: ejeTxt }],
         domains: [{ domain: fuenteRango(P, 11, 24, 10) }],
         series: [
-          { series: fuenteRango(P, 11, 24, 11), targetAxis: "LEFT_AXIS", colorStyle: { rgbColor: rgb(C.cian) } },
+          { series: fuenteRango(P, 11, 24, 11), targetAxis: "LEFT_AXIS", colorStyle: { rgbColor: rgb(C.azul) } },
           { series: fuenteRango(P, 11, 24, 12), targetAxis: "LEFT_AXIS", colorStyle: { rgbColor: rgb(C.violeta) } },
           { series: fuenteRango(P, 11, 24, 13), targetAxis: "LEFT_AXIS", colorStyle: { rgbColor: rgb(C.gris) } },
         ],
+        // El total de cada mes, escrito encima de la barra.
+        totalDataLabel: { type: "DATA", textFormat: { foregroundColorStyle: { rgbColor: rgb(C.txt) }, bold: true, fontSize: 9 } },
       },
     }),
+    // «¿Quién te debe?»: barras (cada una de su color y con el importe), mucho más legible que un donut.
     grafica(P, 11, 4, 352, 330, {
-      pieChart: { legendPosition: "BOTTOM_LEGEND", pieHole: 0.55, domain: fuenteRango(P, 27, 31, 10), series: fuenteRango(P, 27, 31, 11) },
+      basicChart: {
+        chartType: "BAR", legendPosition: "NO_LEGEND",
+        axis: [{ position: "BOTTOM_AXIS", format: ejeTxt }, { position: "LEFT_AXIS", format: { ...ejeTxt, fontSize: 10, bold: true } }],
+        domains: [{ domain: fuenteRango(P, 27, 31, 10) }],
+        series: [
+          {
+            series: fuenteRango(P, 27, 31, 11), targetAxis: "BOTTOM_AXIS", colorStyle: { rgbColor: rgb(C.azul) },
+            styleOverrides: [C.azul, C.violeta, C.ambar, C.gris].map((c, index) => ({ index, colorStyle: { rgbColor: rgb(c) } })),
+            dataLabel: { type: "DATA", placement: "OUTSIDE_END", textFormat: { foregroundColorStyle: { rgbColor: rgb(C.txt) }, bold: true, fontSize: 10 } },
+          },
+        ],
+      },
     }),
   );
   // Pestañas de datos: cabecera fija, filtro, formatos y aviso si se intenta editar.
   for (const [S, cols, fechas, euros] of [[D, 17, [5, 16], [8, 13]], [CO, 9, [0, 0], [6, 6]]] as const) {
     req.push({ updateSheetProperties: { properties: { sheetId: S, gridProperties: { frozenRowCount: 1 }, tabColorStyle: { rgbColor: rgb(C.gris) } }, fields: "gridProperties.frozenRowCount,tabColorStyle" } });
-    req.push(celdas(rango(S, 0, 1, 0, cols), { backgroundColor: rgb(C.cabecera), textFormat: texto(C.txt, 10, true) }, "userEnteredFormat(backgroundColor,textFormat)"));
+    req.push(celdas(rango(S, 0, 1, 0, cols), { backgroundColor: rgb(C.cabecera), textFormat: texto(C.blanco, 10, true) }, "userEnteredFormat(backgroundColor,textFormat)"));
     for (const c of new Set(fechas)) req.push(celdas(rango(S, 1, 2000, c, c + 1), { numberFormat: FECHA }, "userEnteredFormat.numberFormat"));
     req.push(celdas(rango(S, 1, 2000, euros[0], euros[1] + 1), { numberFormat: EUR }, "userEnteredFormat.numberFormat"));
   }
