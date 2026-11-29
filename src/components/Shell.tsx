@@ -10,6 +10,7 @@ const NAV = [
   { href: "/ingresos", txt: "Ingresos", ico: "↗" },
   { href: "/tareas", txt: "Tareas", ico: "✓" },
   { href: "/agenda", txt: "Agenda", ico: "▦" },
+  { href: "/instagram", txt: "Instagram y web", ico: "📅" },
   { href: "/chat", txt: "Asistente", ico: "✦" },
   { href: "/contactos", txt: "Contactos", ico: "☏" },
   { href: "/gastro", txt: "Gastro", ico: "🍷" },
