@@ -1,6 +1,7 @@
 "use client";
 import { useMemo, useState } from "react";
 import { PANEL_URL } from "@/lib/panelDatos";
+import Historial from "@/components/ingresos/Historial";
 import { useApi, Tarjeta, Kpi, Boton, Cargando, FalloCarga, Titulo, Chip, Vacio, llamar, avisar, Modal, Campo, inputCls } from "@/components/ui";
 import { BarraPartes, BarrasMes, Donut, useColores, colorSerie } from "@/components/graficas";
 import Programados, { type ProgramadoApi } from "@/components/gastos/Programados";
@@ -348,6 +349,8 @@ export default function Ingresos() {
           </div>
         ) : <Vacio>Nada con este filtro.</Vacio>}
       </Tarjeta>
+
+      <Historial marca={datos} alDeshacer={recargar} />
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Tarjeta titulo="🔁 Ingresos que se repiten" sub="Mantenimientos mensuales: se crea la línea de cada mes sola, para que no se te olvide cobrarla">

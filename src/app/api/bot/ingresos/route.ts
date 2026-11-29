@@ -6,6 +6,7 @@ import { textoCobros, resumir, porFuente, normId, nombreIngreso, buscarPorRef, t
 import { escHtml, ErrorN8n } from "@/lib/n8n";
 import { eur, isoAEs, normaliza, leerDatos } from "@/lib/parse";
 import { sincronizarTaller } from "@/lib/tallerSync";
+import { historial, verDeshacer, deshacer, textoPlan } from "@/lib/historial";
 import { historialTaller } from "@/lib/borradores";
 import { seguimientoPedido, type Historial } from "@/lib/facturaTaller";
 
@@ -208,5 +209,23 @@ async function accion(req: Request) {
     await borrarCobro(normId(b.id, "C"), false);
     return { resultado: `↩️ Cobro ${normId(b.id, "C")} borrado` };
   }
-  throw new ErrorN8n("Acción no válida: cobros, resumen, ver, cobrar, cliente_pago, pagar_varios, cliente_pago_varios, reparto, proyectos, empezar_mantenimiento, parar_mantenimiento, crear, modificar, borrar, modificar_cobro, borrar_cobro", 400);
+  // Historial y «deshacer lo último» (/historial, /deshacer, /deshacer si GRUPO).
+  if (acc === "historial") {
+    const xs = await historial(8);
+    if (!xs.length) return { resultado: "🕘 Aún no hay cambios en el historial." };
+    const bloque = (x: (typeof xs)[number]) =>
+      [
+        `<b>${x.fecha}</b> · ${escHtml(x.origen)}${x.deshecho ? " · <i>deshecho</i>" : ""}`,
+        ...x.lineas.slice(0, 4).map((l) => "• " + escHtml(l)),
+        ...(x.lineas.length > 4 ? [`• …y ${x.lineas.length - 4} más`] : []),
+      ].join("\n");
+    return { resultado: ["🕘 <b>Últimos cambios en tus ingresos</b>", ...xs.map(bloque), "Para deshacer lo último: <code>/deshacer</code>"].join("\n\n") };
+  }
+  if (acc === "deshacer") {
+    const grupo = String(b.clave || "").trim();
+    if (!si(b.confirmar) || !grupo) return { resultado: textoPlan(await verDeshacer(grupo || undefined)) };
+    const p = await deshacer(grupo, "Telegram");
+    return { resultado: textoPlan(p, true) };
+  }
+  throw new ErrorN8n("Acción no válida: historial, deshacer, cobros, resumen, ver, cobrar, cliente_pago, pagar_varios, cliente_pago_varios, reparto, proyectos, empezar_mantenimiento, parar_mantenimiento, crear, modificar, borrar, modificar_cobro, borrar_cobro", 400);
 }

@@ -18,6 +18,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { n8n, ErrorN8n, avisarTelegram, escHtml } from "./n8n";
 import { sincronizarFlow } from "./flowSync";
 import { programarPanel } from "./panelIngresos";
+import { conOrigen } from "./historialRegistro";
 import { aCobro, type Cobro } from "./ingresos";
 import { num, tieneNumero, normaliza, isoAEs, hoyISO } from "./parse";
 
@@ -166,7 +167,8 @@ async function sincronizarHojas() {
   // Cada hoja por separado: si una falla, la otra sigue funcionando.
   for (const [nombre, fn] of [[HOJA, sincronizar], ["Trabajos flownexion", sincronizarFlow]] as const) {
     try {
-      lineas.push(...(await fn()));
+      // Lo que entra de tus hojas queda en el historial como suyo (no como de la app o del bot).
+      lineas.push(...(await conOrigen(`hoja «${nombre}»`, fn)));
     } catch (e) {
       // Que un fallo de la hoja no deje al bot sin contestar, pero que no pase en silencio.
       const msg = e instanceof Error ? e.message : String(e);

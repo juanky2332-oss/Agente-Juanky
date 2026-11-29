@@ -1,5 +1,6 @@
 import { sincronizarTaller } from "./tallerSync";
 import "server-only";
+import { conOrigen } from "./historialRegistro";
 import { leerRangos, aTabla, aObjeto, anadirFilas, type Tabla } from "./sheets";
 import { aMovimiento, analizar, recurrentes, type Movimiento, type Referencia } from "./finanzas";
 import { aCobro, montarIngresos, resumir, type Ingreso } from "./ingresos";
@@ -32,7 +33,12 @@ const fallo = (errores: string[], donde: string, e: unknown) => {
  * Justo antes de escribir se vuelven a leer los IDs (dos llamadas a la vez ya no se pisan) y no
  * se escribe lo que ya exista. Los fallos NO se tragan: salen en `errores`.
  */
-export async function generarProgramados(pre?: { gestoria: Tabla | null; ingresos: Tabla | null; programados: Tabla }): Promise<ResultadoGenerar> {
+export function generarProgramados(pre?: { gestoria: Tabla | null; ingresos: Tabla | null; programados: Tabla }): Promise<ResultadoGenerar> {
+  // Las líneas que se crean solas (mantenimientos del mes) quedan en el historial como «automático».
+  return conOrigen("automático (programados)", () => generar(pre));
+}
+
+async function generar(pre?: { gestoria: Tabla | null; ingresos: Tabla | null; programados: Tabla }): Promise<ResultadoGenerar> {
   const errores: string[] = [];
   let g: Tabla | null, i: Tabla | null, p: Tabla;
   if (pre) ({ gestoria: g, ingresos: i, programados: p } = pre);

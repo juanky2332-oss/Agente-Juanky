@@ -1,6 +1,7 @@
 import "server-only";
 import { n8n, ErrorN8n } from "./n8n";
 import { recordadas, recordar, generacionActual, enCamino, apuntarEnCamino } from "./lecturas";
+import { apuntar, aFila } from "./historialRegistro";
 
 // Acceso a las pestañas del documento del bot (1L7cua...). Todas las escrituras
 // localizan cada campo por el NOMBRE de su columna (patrón GUIA GASTRO): así añadir
@@ -169,6 +170,7 @@ export async function anadirFila(nombre: string, datos: Record<string, unknown>,
   const rango = r.updates?.updatedRange || "";
   if (!rango) throw new ErrorN8n("Google no confirmó la escritura", 502);
   escrito(nombre);
+  apuntar(nombre, "crear", String(datos.ID ?? ""), null, aFila(cab, fila));
   const m = rango.match(/!A(\d+)/);
   return { fila: m ? +m[1] : 0 };
 }
@@ -241,6 +243,7 @@ export async function anadirFilas(nombre: string, datos: Record<string, unknown>
   });
   if (!r.updates?.updatedRange) throw new ErrorN8n("Google no confirmó la escritura", 502);
   escrito(nombre);
+  for (const d of datos) apuntar(nombre, "crear", String(d.ID ?? ""), null, aFila(cab, montarFila(cab, d)));
   return { filas: r.updates.updatedRows || datos.length };
 }
 
@@ -276,6 +279,7 @@ export async function modificarPorId(nombre: string, id: string, cambios: Record
   });
   if (!r.updatedRange) throw new ErrorN8n("Google no confirmó la escritura", 502);
   escrito(nombre);
+  apuntar(nombre, "modificar", id, aFila(t.cabecera, f.celdas), aFila(t.cabecera, nueva));
   return { fila: f.fila, antes: aObjeto(t, f.celdas) };
 }
 
@@ -285,15 +289,19 @@ export async function modificarVariosPorId(nombre: string, cambios: Map<string, 
   const t = pre || (await leerTabla(nombre));
   const data: { range: string; values: string[][] }[] = [];
   const antes = new Map<string, Record<string, string>>();
+  const paraHistorial: [string, string[], string[]][] = [];
   for (const [id, c] of cambios) {
     const f = filaPorId(t, id);
     if (!f) throw new ErrorN8n(`${id} ya no existe en ${nombre}. Recarga.`, 409);
     antes.set(id, aObjeto(t, f.celdas));
-    data.push({ range: `${q(nombre)}!A${f.fila}:${letra(t.cabecera.length - 1)}${f.fila}`, values: [montarFila(t.cabecera, c, f.celdas)] });
+    const nueva = montarFila(t.cabecera, c, f.celdas);
+    paraHistorial.push([id, f.celdas, nueva]);
+    data.push({ range: `${q(nombre)}!A${f.fila}:${letra(t.cabecera.length - 1)}${f.fila}`, values: [nueva] });
   }
   const r = await n8n<{ totalUpdatedRows?: number; responses?: unknown[] }>({ op: "sheets", method: "POST", path: "/values:batchUpdate", body: { valueInputOption: "RAW", data } });
   if (!r.responses && !r.totalUpdatedRows) throw new ErrorN8n("Google no confirmó la escritura", 502);
   escrito(nombre);
+  for (const [id, a, d] of paraHistorial) apuntar(nombre, "modificar", id, aFila(t.cabecera, a), aFila(t.cabecera, d));
   return { filas: data.length, antes };
 }
 
@@ -311,6 +319,10 @@ export async function borrarPorIds(nombre: keyof typeof GID, ids: string[]) {
   });
   if (!r.replies) throw new ErrorN8n("Google no confirmó el borrado", 502);
   escrito(nombre);
+  for (const id of ids) {
+    const f = filaPorId(t, id);
+    if (f) apuntar(nombre, "borrar", id, aFila(t.cabecera, f.celdas), null);
+  }
   return filas.length;
 }
 
