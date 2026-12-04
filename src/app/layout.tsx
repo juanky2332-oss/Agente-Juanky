@@ -9,7 +9,8 @@ const mono = JetBrains_Mono({ subsets: ["latin"], variable: "--fuente-mono" });
 export const metadata: Metadata = {
   title: "Juanky · Panel",
   description: "Panel personal: gastos, ingresos del taller y Flownexion, tareas, agenda y el asistente de Telegram.",
-  icons: { icon: "/icon.svg" },
+  // Los iconos salen de app/icon.png, app/apple-icon.png y app/manifest.ts (su foto, no el logo de Vercel).
+  appleWebApp: { capable: true, title: "Juanky", statusBarStyle: "black" },
 };
 
 export const viewport: Viewport = {
