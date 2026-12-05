@@ -69,5 +69,7 @@ jobs:
           ISSUE: ${{ inputs.issue }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          printf '%s\n\n%s\n\n%s\n' '<!-- agente-juanky -->' "⚠️ No he podido terminar esta tarea. Puedes pedírmelo otra vez o mirar qué ha pasado aquí: $RUN_URL" > /tmp/fallo.md
+          MOTIVO=""
+          [ -s "$RUNNER_TEMP/agente-motivo.txt" ] && MOTIVO="$(printf '\n\nClaude Code dice:\n%s' "$(sed 's/^/> /' "$RUNNER_TEMP/agente-motivo.txt")")"
+          printf '%s\n\n%s%s\n' '<!-- agente-juanky -->' "⚠️ No he podido terminar esta tarea. Puedes pedírmelo otra vez o mirar qué ha pasado aquí: $RUN_URL" "$MOTIVO" > /tmp/fallo.md
           gh api "repos/$REPO/issues/$ISSUE/comments" -F body=@/tmp/fallo.md >/dev/null || true

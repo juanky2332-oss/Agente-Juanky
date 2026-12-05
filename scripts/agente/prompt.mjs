@@ -26,8 +26,12 @@ function conFotos(cuerpo) {
     // Se guarda con su nombre original (logo.png…), sin el prefijo único.
     const destino = join(FOTOS_DIR, `${fotos.length + 1}-${r.replace(/^fotos\//, "").replace(/^[a-z0-9]+-[a-z0-9]+-/, "")}`);
     try {
-      const bytes = execFileSync("gh", ["api", "-H", "Accept: application/vnd.github.raw+json", `repos/${process.env.REPO}/contents/${r}?ref=${RAMA_FOTOS}`], { maxBuffer: 30 * 1024 * 1024 });
-      writeFileSync(destino, bytes);
+      // Ojo: `gh api` con la cabecera «raw» rompe los binarios («transform: short source buffer»).
+      // Se pide el blob en JSON (base64), que vale para archivos de hasta 100 MB.
+      const gh = (ruta) => JSON.parse(execFileSync("gh", ["api", ruta], { maxBuffer: 200 * 1024 * 1024 }).toString());
+      const { sha } = gh(`repos/${process.env.REPO}/contents/${r}?ref=${RAMA_FOTOS}`);
+      const blob = gh(`repos/${process.env.REPO}/git/blobs/${sha}`);
+      writeFileSync(destino, Buffer.from(blob.content, blob.encoding === "base64" ? "base64" : "utf8"));
       fotos.push(destino);
     } catch {
       console.error("No he podido descargar una foto adjunta");

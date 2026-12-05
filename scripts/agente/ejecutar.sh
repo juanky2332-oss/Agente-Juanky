@@ -64,17 +64,28 @@ RESPUESTA="$(node -e '
   try { j = JSON.parse(fs.readFileSync(process.argv[1], "utf8")); } catch {}
   process.stdout.write(String(j.result || "").trim());
 ' "$TMP/salida.json")"
-echo "Claude terminó (código $CODIGO)."
-if [[ -z "$RESPUESTA" ]]; then
-  [[ $CODIGO -ne 0 ]] && { echo "Claude Code falló sin respuesta"; tail -c 400 "$TMP/claude.err" | sed 's/[A-Za-z0-9_-]\{30,\}/***/g'; exit 1; }
-  RESPUESTA="He terminado, pero no he dejado mensaje."
+ES_ERROR="$(node -e '
+  const fs = require("fs"); let j = {};
+  try { j = JSON.parse(fs.readFileSync(process.argv[1], "utf8")); } catch {}
+  process.stdout.write(j.is_error ? String(j.subtype || "error") : "");
+' "$TMP/salida.json")"
+echo "Claude terminó (código $CODIGO${ES_ERROR:+, $ES_ERROR})."
+if [[ $CODIGO -ne 0 || -n "$ES_ERROR" ]]; then
+  # Claude Code no ha podido trabajar (clave caducada, sin saldo…): se cuenta el motivo en la tarea.
+  # El motivo es un mensaje de error de Claude Code, no código ni conversación; se tapan cadenas largas por si acaso.
+  MOTIVO="$( { [[ -n "$RESPUESTA" ]] && printf '%s' "$RESPUESTA" || tail -c 600 "$TMP/claude.err"; } | head -c 600 | sed 's/[A-Za-z0-9_-]\{30,\}/***/g')"
+  echo "Motivo: $MOTIVO"
+  printf '%s' "$MOTIVO" > "${RUNNER_TEMP:-/tmp}/agente-motivo.txt"
+  exit 1
 fi
+[[ -n "$RESPUESTA" ]] || RESPUESTA="He terminado, pero no he dejado mensaje."
 
 # ── 5. Lo que nunca se sube (secretos y workflows) ──
 git reset --quiet -- . 2>/dev/null || true
 git checkout --quiet -- .github/workflows 2>/dev/null || true
-git ls-files --others --exclude-standard | grep -E '(^|/)\.env' | xargs -r rm -f
-git ls-files -m | grep -E '(^|/)\.env' | xargs -r git checkout --quiet --
+# (grep sin coincidencias devuelve 1: con pipefail tumbaría el script, de ahí el «|| true»)
+git ls-files --others --exclude-standard | { grep -E '(^|/)\.env' || true; } | xargs -r rm -f
+git ls-files -m | { grep -E '(^|/)\.env' || true; } | xargs -r git checkout --quiet --
 git add -A
 git reset --quiet -- '.github/workflows' 2>/dev/null || true
 
