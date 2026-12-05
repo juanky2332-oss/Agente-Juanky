@@ -1,15 +1,33 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { Boton, avisar, inputCls } from "@/components/ui";
-import { MAX_FOTOS } from "@/lib/agente";
+import { EXTENSIONES, MAX_FOTOS } from "@/lib/agente";
 
 export interface Foto {
-  datos: string; // data URL (también sirve de miniatura)
+  datos: string; // data URL (si es imagen, también sirve de miniatura)
   tipo: string;
+  nombre: string;
 }
 
-/** Reduce la foto (máx. 1600 px, JPEG) para que suba rápido con datos móviles. */
-async function prepararFoto(archivo: File): Promise<Foto> {
+const MAX_SIN_TOCAR = 2.5 * 1024 * 1024;
+const leer = (f: Blob) =>
+  new Promise<string>((ok, mal) => {
+    const r = new FileReader();
+    r.onload = () => ok(String(r.result));
+    r.onerror = () => mal(new Error("No puedo leer ese archivo"));
+    r.readAsDataURL(f);
+  });
+
+/**
+ * Prepara un adjunto. Si cabe, va TAL CUAL (un logo PNG conserva su transparencia y su calidad).
+ * Solo las fotos muy grandes se reducen (máx. 1600 px) para que suban con datos móviles.
+ */
+async function prepararAdjunto(archivo: File): Promise<Foto> {
+  const ext = (archivo.name.split(".").pop() || "").toLowerCase();
+  const nombre = archivo.name || "archivo";
+  if (!(EXTENSIONES as readonly string[]).includes(ext) && !archivo.type.startsWith("image/")) throw new Error(`No admito «${nombre}». Vale: fotos, PDF, texto, CSV o JSON.`);
+  if (archivo.size <= MAX_SIN_TOCAR) return { datos: await leer(archivo), tipo: archivo.type, nombre };
+  if (!/^image\/(jpeg|png|webp|heic|heif)$/.test(archivo.type)) throw new Error(`«${nombre}» pesa demasiado (máx. 2,5 MB)`);
   const url = URL.createObjectURL(archivo);
   try {
     const img = await new Promise<HTMLImageElement>((ok, mal) => {
@@ -23,7 +41,12 @@ async function prepararFoto(archivo: File): Promise<Foto> {
     c.width = Math.round(img.naturalWidth * escala);
     c.height = Math.round(img.naturalHeight * escala);
     c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
-    return { datos: c.toDataURL("image/jpeg", 0.85), tipo: "image/jpeg" };
+    // PNG sigue siendo PNG (transparencia); el resto, JPEG.
+    const png = archivo.type === "image/png";
+    const base = nombre.replace(/\.[^.]*$/, "");
+    return png
+      ? { datos: c.toDataURL("image/png"), tipo: "image/png", nombre: base + ".png" }
+      : { datos: c.toDataURL("image/jpeg", 0.85), tipo: "image/jpeg", nombre: base + ".jpg" };
   } finally {
     URL.revokeObjectURL(url);
   }
@@ -48,7 +71,7 @@ const reconocedor = (): (new () => Reconocedor) | null => {
 };
 
 export default function Dictado({
-  voz, onEnviar, permitirDirecto, placeholder = "¿Qué quieres que haga? Escríbelo o pulsa 🎙 y habla…", textoBoton = "Enviar al agente", desactivado,
+  voz, onEnviar, permitirDirecto, placeholder = "¿Qué quieres que haga? Escríbelo, pulsa 🎙 y habla, o adjunta con 📎 una foto o archivo (p. ej. «pon este logo como icono de la app»)…", textoBoton = "Enviar al agente", desactivado,
 }: {
   voz: boolean; onEnviar: (texto: string, directo: boolean, fotos: Foto[]) => Promise<boolean>; permitirDirecto: boolean; placeholder?: string; textoBoton?: string; desactivado?: string;
 }) {
@@ -139,12 +162,12 @@ export default function Dictado({
   };
 
   const anadirFotos = async (lista: FileList | null) => {
-    const archivos = Array.from(lista || []).filter((f) => f.type.startsWith("image/"));
+    const archivos = Array.from(lista || []);
     if (!archivos.length) return;
     const caben = MAX_FOTOS - fotos.length;
-    if (archivos.length > caben) avisar(`Como mucho ${MAX_FOTOS} fotos por mensaje`, "error");
+    if (archivos.length > caben) avisar(`Como mucho ${MAX_FOTOS} adjuntos por mensaje`, "error");
     try {
-      const nuevas = await Promise.all(archivos.slice(0, Math.max(0, caben)).map(prepararFoto));
+      const nuevas = await Promise.all(archivos.slice(0, Math.max(0, caben)).map(prepararAdjunto));
       setFotos((f) => [...f, ...nuevas].slice(0, MAX_FOTOS));
     } catch (e) {
       avisar((e as Error).message, "error");
@@ -183,24 +206,28 @@ export default function Dictado({
         <div className="flex flex-wrap gap-2">
           {fotos.map((f, i) => (
             <div key={i} className="relative">
-              {/* eslint-disable-next-line @next/next/no-img-element -- miniatura local (data URL) */}
-              <img src={f.datos} alt={`Foto ${i + 1}`} className="h-20 w-20 rounded-lg border border-borde object-cover" />
-              <button type="button" onClick={() => setFotos((x) => x.filter((_, j) => j !== i))} aria-label="Quitar foto" className="absolute -right-1.5 -top-1.5 grid h-6 w-6 place-items-center rounded-full bg-black/75 text-xs text-white">✕</button>
+              {f.datos.startsWith("data:image/") ? (
+                // eslint-disable-next-line @next/next/no-img-element -- miniatura local (data URL)
+                <img src={f.datos} alt={f.nombre} title={f.nombre} className="h-20 w-20 rounded-lg border border-borde object-cover" />
+              ) : (
+                <div className="grid h-20 w-28 place-items-center rounded-lg border border-borde bg-card-2 p-1.5 text-center text-[11px] text-txt-2 break-all" title={f.nombre}>📄 {f.nombre}</div>
+              )}
+              <button type="button" onClick={() => setFotos((x) => x.filter((_, j) => j !== i))} aria-label={`Quitar ${f.nombre}`} className="absolute -right-1.5 -top-1.5 grid h-6 w-6 place-items-center rounded-full bg-black/75 text-xs text-white">✕</button>
             </div>
           ))}
         </div>
       )}
       <div className="flex flex-wrap items-center gap-2">
-        <input ref={elegirFotos} type="file" accept="image/*" multiple hidden onChange={(e) => (anadirFotos(e.target.files), (e.target.value = ""))} />
+        <input ref={elegirFotos} type="file" accept={"image/*," + EXTENSIONES.map((e) => "." + e).join(",")} multiple hidden onChange={(e) => (anadirFotos(e.target.files), (e.target.value = ""))} />
         <button
           type="button"
           onClick={() => elegirFotos.current?.click()}
           disabled={estado === "enviando" || fotos.length >= MAX_FOTOS}
-          aria-label="Adjuntar foto"
-          title="Adjuntar foto o captura"
+          aria-label="Adjuntar foto o archivo"
+          title="Adjuntar foto o archivo (logo, captura, PDF…)"
           className="pulsable grid h-11 w-11 place-items-center rounded-full border border-borde bg-card-2 text-lg disabled:opacity-50"
         >
-          📷
+          📎
         </button>
         <button
           type="button"

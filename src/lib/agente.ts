@@ -39,8 +39,18 @@ export interface Mensaje {
 export const RAMA_FOTOS = "agente-fotos";
 export const MAX_FOTOS = 4;
 const MARCA_FOTOS = /<!-- agente-fotos: (\[[^\]]*\]) -->/;
-const RUTA_FOTO = /^fotos\/[A-Za-z0-9._-]{1,80}\.(jpg|png|webp)$/;
+// Adjuntos admitidos (fotos y archivos). Nada ejecutable ni HTML.
+export const EXTENSIONES = ["png", "jpg", "jpeg", "webp", "gif", "svg", "ico", "pdf", "txt", "md", "csv", "json"] as const;
+const RUTA_FOTO = new RegExp(`^fotos/[A-Za-z0-9._-]{1,120}\\.(${EXTENSIONES.join("|")})$`);
 export const rutaFotoValida = (r: unknown): r is string => typeof r === "string" && RUTA_FOTO.test(r);
+export const esImagen = (ruta: string) => /\.(png|jpe?g|webp|gif|svg|ico)$/i.test(ruta);
+/** Nombre legible del adjunto: «fotos/mxa1-k3j-logo.png» → «logo.png». */
+export const nombreAdjunto = (ruta: string) => ruta.replace(/^fotos\//, "").replace(/^[a-z0-9]+-[a-z0-9]+-/, "");
+/** Nombre de archivo seguro (sin rutas ni caracteres raros), conservando la extensión. */
+export function nombreSeguro(nombre: string) {
+  const limpio = nombre.normalize("NFD").replace(/[\u0300-\u036f]/g, "").split(/[\\/]/).pop()!.replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^[-.]+/, "");
+  return limpio.slice(-80) || "archivo";
+}
 
 /** Separa del cuerpo de un mensaje las fotos adjuntas (marca + enlaces para verlas en GitHub). */
 export function separarFotos(cuerpo: string): { texto: string; fotos: string[] } {
@@ -50,14 +60,16 @@ export function separarFotos(cuerpo: string): { texto: string; fotos: string[] }
   try {
     fotos = (JSON.parse(m[1]) as unknown[]).filter(rutaFotoValida).slice(0, MAX_FOTOS);
   } catch {}
-  const texto = cuerpo.slice(0, m.index).replace(/\n*(!\[[^\]]*\]\([^)]*\)\s*)+$/, "").trim();
+  const texto = cuerpo.slice(0, m.index).replace(/\n*((!?\[[^\]]*\]\([^)]*\)|📎)\s*)+$/, "").trim();
   return { texto, fotos };
 }
 
 /** Cuerpo de un mensaje con fotos: texto, miniaturas visibles en GitHub y la marca para la app y el agente. */
 export function cuerpoConFotos(texto: string, fotos: string[], repoCompleto: string): string {
   if (!fotos.length) return texto;
-  const enlaces = fotos.map((f, i) => `![foto ${i + 1}](https://github.com/${repoCompleto}/blob/${RAMA_FOTOS}/${f}?raw=true)`).join("\n");
+  const enlaces = fotos
+    .map((f, i) => (esImagen(f) ? `![foto ${i + 1}](https://github.com/${repoCompleto}/blob/${RAMA_FOTOS}/${f}?raw=true)` : `📎 [${nombreAdjunto(f)}](https://github.com/${repoCompleto}/blob/${RAMA_FOTOS}/${f})`))
+    .join("\n");
   return `${texto}\n\n${enlaces}\n\n<!-- agente-fotos: ${JSON.stringify(fotos)} -->`;
 }
 

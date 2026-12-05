@@ -5,7 +5,7 @@ import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { useApi, Tarjeta, Boton, Cargando, FalloCarga, Titulo, Vacio, Modal, llamar, avisar, inputCls } from "@/components/ui";
 import Dictado, { type Foto } from "@/components/repos/Dictado";
 import { usePermiso } from "@/components/repos/Permiso";
-import { ESTADOS, haceCuanto, type Estado, type Mensaje, type Nivel } from "@/lib/agente";
+import { ESTADOS, esImagen, haceCuanto, nombreAdjunto, type Estado, type Mensaje, type Nivel } from "@/lib/agente";
 
 interface Ficha {
   voz: boolean;
@@ -85,7 +85,7 @@ export default function RepoDetalle() {
 
       <div className="grid gap-4 lg:grid-cols-[1.4fr_1fr]">
         <div className="grid gap-4 content-start">
-          <Tarjeta titulo="Pedir un cambio" sub={prod ? "Cambios mínimos, tests obligatorios y siempre con tu OK" : "Escribe o dicta. El agente prepara los cambios y te los enseña antes de aplicarlos."}>
+          <Tarjeta titulo="Pedir un cambio" sub={prod ? "Cambios mínimos, tests obligatorios y siempre con tu OK" : "Escribe, dicta o adjunta fotos y archivos (📎). El agente prepara los cambios y te los enseña antes de aplicarlos."}>
             {prod && !pedir ? (
               <Boton onClick={() => setPedir(true)} disabled={r.archivado}>✋ Quiero pedirle algo</Boton>
             ) : (
@@ -245,11 +245,13 @@ function Tarea({ repo, numero, voz, prod, pedirPermiso, cerrar }: { repo: string
                     <div className="mt-2 flex flex-wrap gap-1.5">
                       {m.fotos.map((f) => {
                         const url = `/api/repos/${encodeURIComponent(repo)}/foto?ruta=${encodeURIComponent(f)}`;
-                        return (
+                        return esImagen(f) ? (
                           <a key={f} href={url} target="_blank" rel="noopener noreferrer">
                             {/* eslint-disable-next-line @next/next/no-img-element -- la sirve nuestra API con el token (repos privados) */}
-                            <img src={url} alt="Foto adjunta" loading="lazy" className="h-24 w-24 rounded-lg border border-white/30 object-cover" />
+                            <img src={url} alt={nombreAdjunto(f)} loading="lazy" className="h-24 w-24 rounded-lg border border-white/30 bg-white/80 object-contain" />
                           </a>
+                        ) : (
+                          <a key={f} href={url} target="_blank" rel="noopener noreferrer" className="rounded-lg border border-white/30 px-2.5 py-1.5 text-xs underline">📄 {nombreAdjunto(f)}</a>
                         );
                       })}
                     </div>

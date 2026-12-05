@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MARCA, cuerpoConFotos, separarFotos, enConfig, estadoDe, estadoLista, leerConfig, mensajesDe, nombreValido, tituloDe, ultimoPr, ultimoRun, type PrGh, type RunGh } from "./agente";
+import { MARCA, cuerpoConFotos, nombreAdjunto, nombreSeguro, separarFotos, enConfig, estadoDe, estadoLista, leerConfig, mensajesDe, nombreValido, tituloDe, ultimoPr, ultimoRun, type PrGh, type RunGh } from "./agente";
 
 const yo = "juanky";
 const c = (login: string, body: string, created_at: string) => ({ user: { login }, body, created_at });
@@ -83,5 +83,19 @@ describe("fotos", () => {
   it("las fotos llegan a la conversación", () => {
     const m = mensajesDe({ user: { login: "yo" }, body: cuerpoConFotos("mira", ["fotos/x.jpg"], "yo/r"), created_at: "2026-12-01T10:00:00Z" }, [], "yo");
     expect(m[0]).toMatchObject({ texto: "mira", fotos: ["fotos/x.jpg"] });
+  });
+});
+
+describe("archivos adjuntos", () => {
+  it("logos y documentos: imagen como miniatura, archivo como enlace, y se recuperan", () => {
+    const cuerpo = cuerpoConFotos("Pon este logo como icono", ["fotos/m1-ab-logo.png", "fotos/m2-cd-menu.pdf"], "j/app");
+    expect(cuerpo).toContain("![foto 1](");
+    expect(cuerpo).toContain("📎 [menu.pdf](");
+    expect(separarFotos(cuerpo)).toEqual({ texto: "Pon este logo como icono", fotos: ["fotos/m1-ab-logo.png", "fotos/m2-cd-menu.pdf"] });
+  });
+  it("no admite tipos peligrosos y limpia nombres", () => {
+    expect(separarFotos('x <!-- agente-fotos: ["fotos/a.html","fotos/b.sh","fotos/ok.svg"] -->').fotos).toEqual(["fotos/ok.svg"]);
+    expect(nombreSeguro("../../Mi Logo Ñoño.PNG")).toBe("Mi-Logo-Nono.PNG");
+    expect(nombreAdjunto("fotos/mxa1wm0p-jtetws-logo.png")).toBe("logo.png");
   });
 });

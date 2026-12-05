@@ -9,7 +9,7 @@ import { join } from "node:path";
 const MARCA = "<!-- agente-juanky -->";
 // Fotos adjuntas: misma marca y rutas que src/lib/agente.ts (separarFotos / RAMA_FOTOS).
 const MARCA_FOTOS = /<!-- agente-fotos: (\[[^\]]*\]) -->/;
-const RUTA_FOTO = /^fotos\/[A-Za-z0-9._-]{1,80}\.(jpg|png|webp)$/;
+const RUTA_FOTO = /^fotos\/[A-Za-z0-9._-]{1,120}\.(png|jpg|jpeg|webp|gif|svg|ico|pdf|txt|md|csv|json)$/;
 const RAMA_FOTOS = "agente-fotos";
 const FOTOS_DIR = process.env.FOTOS_DIR || "/tmp/agente-fotos";
 const [, , fIssue, fComs] = process.argv;
@@ -19,11 +19,12 @@ function conFotos(cuerpo) {
   if (!m) return { texto: cuerpo.trim(), fotos: [] };
   let rutas = [];
   try { rutas = JSON.parse(m[1]).filter((r) => typeof r === "string" && RUTA_FOTO.test(r)).slice(0, 4); } catch {}
-  const texto = cuerpo.slice(0, m.index).replace(/\n*(!\[[^\]]*\]\([^)]*\)\s*)+$/, "").trim();
+  const texto = cuerpo.slice(0, m.index).replace(/\n*((!?\[[^\]]*\]\([^)]*\)|📎)\s*)+$/, "").trim();
   mkdirSync(FOTOS_DIR, { recursive: true });
   const fotos = [];
   for (const r of rutas) {
-    const destino = join(FOTOS_DIR, r.replace("fotos/", ""));
+    // Se guarda con su nombre original (logo.png…), sin el prefijo único.
+    const destino = join(FOTOS_DIR, `${fotos.length + 1}-${r.replace(/^fotos\//, "").replace(/^[a-z0-9]+-[a-z0-9]+-/, "")}`);
     try {
       const bytes = execFileSync("gh", ["api", "-H", "Accept: application/vnd.github.raw+json", `repos/${process.env.REPO}/contents/${r}?ref=${RAMA_FOTOS}`], { maxBuffer: 30 * 1024 * 1024 });
       writeFileSync(destino, bytes);
@@ -55,7 +56,7 @@ if (!ultimo) {
   process.exit(3);
 }
 const anteriores = mensajes.slice(0, mensajes.lastIndexOf(ultimo));
-const verFotos = (m) => (m.fotos?.length ? `\n\n[Adjunta ${m.fotos.length} foto(s). Ábrelas con la herramienta Read y míralas con atención antes de cambiar nada: ${m.fotos.join(", ")}]` : "");
+const verFotos = (m) => (m.fotos?.length ? `\n\n[Adjunta ${m.fotos.length} archivo(s). Ábrelos con la herramienta Read y míralos con atención antes de cambiar nada: ${m.fotos.join(", ")}]` : "");
 
 const produccion = NIVEL === "produccion";
 const reglasProduccion = `
@@ -78,7 +79,11 @@ ${produccion ? reglasProduccion : ""}
 - No toques archivos .env ni secretos, ni .github/workflows. No escribas claves en el código.
 - Si te pide algo que no se puede hacer en el código (crear una clave, cambiar algo en Vercel, etc.), explícale paso a paso qué tiene que hacer él.
 - Si solo es una pregunta, contéstala sin cambiar archivos.
-- Si te adjunta fotos (capturas de la app, un diseño, un boceto…), úsalas como referencia de lo que quiere ver. Las fotos están fuera del repositorio: no las copies dentro salvo que te lo pida.
+- Si te adjunta fotos o archivos, lee bien qué quiere hacer con ellos:
+  · Si son para USARLOS en la app (un logo, el icono al instalarla en el móvil, una imagen de portada, un PDF descargable…), cópialos al sitio que corresponda del proyecto y conéctalos donde haga falta. Para iconos de una app web: genera los tamaños que pida el framework (p. ej. en Next.js app/icon.png 512×512, app/apple-icon.png 180×180, favicon y los iconos del manifest) y actualiza el manifest si lo hay. Tienes ImageMagick (\`convert\`) para recortar, redimensionar y convertir.
+  · Si son una captura, un diseño o un boceto de REFERENCIA, úsalos para entender lo que quiere ver, sin copiarlos al proyecto.
+  · Si no está claro, elige lo más lógico y dilo en tu respuesta.
+  Los adjuntos están fuera del repositorio (en una carpeta temporal): no dejes rutas a esa carpeta en el código.
 ${ACCIONES_PREVIAS ? `\n## Lo que ya hay en esta rama\n${ACCIONES_PREVIAS}\n` : ""}
 ${anteriores.length ? `## Conversación hasta ahora\n${anteriores.map((m) => `### ${m.de}\n${m.texto}${verFotos(m)}`).join("\n\n")}\n` : ""}
 ## Lo que te pide ahora

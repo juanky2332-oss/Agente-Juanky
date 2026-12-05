@@ -43,8 +43,11 @@ workflow `.github/workflows/agente.yml` (aquí, en Agente-Juanky), que clona el 
 (`scripts/agente/`), sube los cambios a `agente/tarea-N`, abre el PR y contesta en el issue. Al aceptar, la app
 fusiona el PR y Vercel publica. Solo cuentan los comentarios del dueño: lo que escriban otros en un repo público
 no le llega al agente. La lista de repos y su nivel se guardan en la variable de Actions `AGENTE_REPOS`.
-Fotos: con 📷 se adjuntan hasta 4 por mensaje (se reducen en el móvil). Se guardan en el propio repositorio, en la
-rama `agente-fotos` (sin código y con Vercel desactivado), y el agente las descarga y las mira antes de cambiar nada.
+Adjuntos: con 📎 se añaden hasta 4 fotos o archivos por mensaje (imágenes, SVG/ICO, PDF, texto, CSV, JSON; ~3 MB
+en total). Van tal cual (un logo PNG conserva la transparencia); solo las fotos enormes se reducen. Se guardan en el
+propio repositorio, en la rama `agente-fotos` (sin código y con Vercel desactivado). El agente los descarga y decide:
+si son para usarlos (p. ej. «pon este logo como icono de la app») los coloca en el proyecto y genera los tamaños;
+si son una captura de referencia, solo los mira.
 
 | Dónde | Qué |
 |---|---|

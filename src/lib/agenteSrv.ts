@@ -1,6 +1,6 @@
 import "server-only";
 import { gh, login, repoAgente, leerConfiguracion, asegurarConfiguracion, ErrorGitHub, type IssueGh, type RepoGh } from "./github";
-import { ETIQUETA, MAX_FOTOS, RAMA_FOTOS, WORKFLOW, cuerpoConFotos, enConfig, estadoDe, estadoLista, mensajesDe, nombreValido, permisoOk, tituloDe, ultimoPr, ultimoRun, type ConfigRepo, type PrGh, type RunGh } from "./agente";
+import { ETIQUETA, EXTENSIONES, MAX_FOTOS, RAMA_FOTOS, WORKFLOW, cuerpoConFotos, nombreSeguro, enConfig, estadoDe, estadoLista, mensajesDe, nombreValido, permisoOk, tituloDe, ultimoPr, ultimoRun, type ConfigRepo, type PrGh, type RunGh } from "./agente";
 
 // Lo que hacen las rutas /api/repos/* contra GitHub. Toda la seguridad por nivel se decide AQUÍ
 // (en el servidor), no en la pantalla: la pantalla solo la refleja.
@@ -126,21 +126,30 @@ export async function lanzarAgente(e: Elegido, n: number, directo: boolean) {
 // ───────────── fotos adjuntas ─────────────
 export interface FotoNueva {
   datos: string; // base64 (sin «data:…;base64,»)
-  tipo: string; // image/jpeg | image/png | image/webp
+  tipo: string; // tipo MIME que dice el móvil (solo orientativo)
+  nombre: string; // nombre original, ya limpio, con su extensión
 }
-const EXT: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
+const EXT_TIPO: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif", "image/svg+xml": "svg", "application/pdf": "pdf", "text/plain": "txt" };
+// Vercel no acepta peticiones de más de ~4,5 MB: el total (en base64) se queda por debajo.
+const MAX_TOTAL_B64 = 4_200_000;
 
-/** Comprueba las fotos ANTES de crear nada (tipo, tamaño y número). */
+/** Comprueba fotos y archivos ANTES de crear nada (tipo, tamaño y número). */
 export function validarFotos(fotos: unknown): FotoNueva[] {
   if (fotos === undefined || fotos === null) return [];
-  if (!Array.isArray(fotos)) throw new ErrorGitHub("Fotos mal enviadas", 400);
-  if (fotos.length > MAX_FOTOS) throw new ErrorGitHub(`Como mucho ${MAX_FOTOS} fotos por mensaje`, 400);
-  return fotos.map((f) => {
+  if (!Array.isArray(fotos)) throw new ErrorGitHub("Adjuntos mal enviados", 400);
+  if (fotos.length > MAX_FOTOS) throw new ErrorGitHub(`Como mucho ${MAX_FOTOS} adjuntos por mensaje`, 400);
+  const lista = fotos.map((f) => {
     const o = (f || {}) as Partial<FotoNueva>;
-    if (typeof o.datos !== "string" || !EXT[o.tipo || ""]) throw new ErrorGitHub("Solo se admiten fotos JPG, PNG o WebP", 400);
-    if (o.datos.length > 4_000_000) throw new ErrorGitHub("Una foto es demasiado grande", 413);
-    return { datos: o.datos.replace(/^data:[^,]+,/, ""), tipo: o.tipo! };
+    if (typeof o.datos !== "string") throw new ErrorGitHub("Adjunto vacío", 400);
+    const limpio = nombreSeguro(String(o.nombre || "archivo"));
+    let ext = (limpio.split(".").pop() || "").toLowerCase();
+    if (!(EXTENSIONES as readonly string[]).includes(ext)) ext = EXT_TIPO[o.tipo || ""] || "";
+    if (!ext) throw new ErrorGitHub(`No admito ese tipo de archivo (${limpio}). Vale: ${EXTENSIONES.join(", ")}.`, 400);
+    const base = limpio.replace(/\.[^.]*$/, "") || "archivo";
+    return { datos: o.datos.replace(/^data:[^,]+,/, ""), tipo: o.tipo || "", nombre: `${base}.${ext}` };
   });
+  if (lista.reduce((n, f) => n + f.datos.length, 0) > MAX_TOTAL_B64) throw new ErrorGitHub("Los adjuntos pesan demasiado (máx. ~3 MB en total por mensaje)", 413);
+  return lista;
 }
 
 /** Rama sin código solo para fotos. Lleva un vercel.json que evita que Vercel intente publicarla. */
@@ -168,8 +177,8 @@ async function subirFotos(e: Elegido, fotos: FotoNueva[]): Promise<string[]> {
   await asegurarRamaFotos(e.full);
   const rutas: string[] = [];
   for (const f of fotos) {
-    const ruta = `fotos/${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}.${EXT[f.tipo]}`;
-    await gh(`/repos/${e.full}/contents/${ruta}`, { method: "PUT", body: { message: "Foto para el agente", content: f.datos, branch: RAMA_FOTOS } });
+    const ruta = `fotos/${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}-${f.nombre}`;
+    await gh(`/repos/${e.full}/contents/${ruta}`, { method: "PUT", body: { message: `Adjunto para el agente: ${f.nombre}`, content: f.datos, branch: RAMA_FOTOS } });
     rutas.push(ruta);
   }
   return rutas;
