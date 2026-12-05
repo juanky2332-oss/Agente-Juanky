@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Hace UNA tarea del agente (lo llama .github/workflows/agente.yml).
-# Entrada (entorno): GH_TOKEN, CLAUDE_CODE_OAUTH_TOKEN, AGENTE_REPOS, REPO (usuario/repo), ISSUE, DIRECTO.
+# Entrada (entorno): GH_TOKEN, CLAUDE_CODE_OAUTH_TOKEN o ANTHROPIC_API_KEY, AGENTE_REPOS, REPO (usuario/repo), ISSUE, DIRECTO.
 # Ojo: si este repositorio es público, los registros de Actions también lo son. Por eso aquí no se
 # imprime nada del código ni de la conversación: solo pasos y números.
 set -euo pipefail
@@ -12,6 +12,25 @@ MARCA='<!-- agente-juanky -->'
 [[ "$REPO" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || { echo "Repositorio no válido"; exit 2; }
 [[ "$ISSUE" =~ ^[0-9]+$ ]] || { echo "Tarea no válida"; exit 2; }
 NOMBRE="${REPO#*/}"
+
+# Clave de Claude: vale la de la suscripción (CLAUDE_CODE_OAUTH_TOKEN) o una de API (ANTHROPIC_API_KEY).
+# Se limpian espacios y saltos de línea, que se cuelan al copiar y pegar desde el móvil.
+CLAUDE_CODE_OAUTH_TOKEN="$(printf '%s' "${CLAUDE_CODE_OAUTH_TOKEN:-}" | tr -d '[:space:]')"
+ANTHROPIC_API_KEY="$(printf '%s' "${ANTHROPIC_API_KEY:-}" | tr -d '[:space:]')"
+# Una clave de API pegada en el secreto de la suscripción también se acepta.
+if [[ "$CLAUDE_CODE_OAUTH_TOKEN" == sk-ant-api* && -z "$ANTHROPIC_API_KEY" ]]; then
+  ANTHROPIC_API_KEY="$CLAUDE_CODE_OAUTH_TOKEN"; CLAUDE_CODE_OAUTH_TOKEN=""
+fi
+if [[ -n "$ANTHROPIC_API_KEY" ]]; then unset CLAUDE_CODE_OAUTH_TOKEN; export ANTHROPIC_API_KEY; else unset ANTHROPIC_API_KEY; export CLAUDE_CODE_OAUTH_TOKEN; fi
+if [[ -z "${ANTHROPIC_API_KEY:-}${CLAUDE_CODE_OAUTH_TOKEN:-}" ]]; then
+  echo "Falta la clave de Claude"
+  printf '%s' "Falta la clave de Claude. Crea en GitHub el secreto CLAUDE_CODE_OAUTH_TOKEN (o ANTHROPIC_API_KEY): mira el README, apartado Repositorios." > "${RUNNER_TEMP:-/tmp}/agente-motivo.txt"
+  exit 1
+fi
+# Para diagnosticar sin enseñar la clave: solo el tipo y la longitud.
+CLAVE="${ANTHROPIC_API_KEY:-${CLAUDE_CODE_OAUTH_TOKEN:-}}"
+case "$CLAVE" in sk-ant-oat*) TIPO="suscripción (sk-ant-oat…)";; sk-ant-api*) TIPO="API (sk-ant-api…)";; *) TIPO="formato desconocido: no empieza por sk-ant-";; esac
+echo "Clave de Claude: $TIPO, ${#CLAVE} caracteres"; unset CLAVE
 
 # ── 1. ¿Está en tu lista y con qué nivel? (la lista la guarda la app en la variable AGENTE_REPOS) ──
 NIVEL="$(NOMBRE="$NOMBRE" node -e '
@@ -75,6 +94,10 @@ if [[ $CODIGO -ne 0 || -n "$ES_ERROR" ]]; then
   # El motivo es un mensaje de error de Claude Code, no código ni conversación; se tapan cadenas largas por si acaso.
   MOTIVO="$( { [[ -n "$RESPUESTA" ]] && printf '%s' "$RESPUESTA" || tail -c 600 "$TMP/claude.err"; } | head -c 600 | sed 's/[A-Za-z0-9_-]\{30,\}/***/g')"
   echo "Motivo: $MOTIVO"
+  if grep -qiE '401|authenticat|invalid (bearer|api key|x-api-key)|oauth token' <<<"$MOTIVO"; then
+    MOTIVO="La clave de Claude no es válida o ha caducado ($MOTIVO).
+Cómo arreglarlo: en un ordenador con Claude Code ejecuta «claude setup-token», copia el token que sale (empieza por sk-ant-oat) y pégalo en GitHub → Agente-Juanky → Settings → Secrets and variables → Actions → CLAUDE_CODE_OAUTH_TOKEN → Update. Después dime «inténtalo otra vez»."
+  fi
   printf '%s' "$MOTIVO" > "${RUNNER_TEMP:-/tmp}/agente-motivo.txt"
   exit 1
 fi

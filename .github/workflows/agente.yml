@@ -5,6 +5,7 @@
 #
 # Secretos (Settings → Secrets and variables → Actions → Secrets):
 #   CLAUDE_CODE_OAUTH_TOKEN  → sale de `claude setup-token` (usa tu suscripción de Claude)
+#   o bien ANTHROPIC_API_KEY → clave de console.anthropic.com (se paga por uso). Basta con una de las dos.
 #   AGENTE_GH_TOKEN          → token de GitHub con acceso a tus repositorios (el mismo GITHUB_TOKEN de Vercel)
 # Variable (pestaña Variables): AGENTE_REPOS → la gestiona la app (qué repos y con qué nivel).
 name: Agente
@@ -55,6 +56,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.AGENTE_GH_TOKEN }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           AGENTE_REPOS: ${{ vars.AGENTE_REPOS }}
           REPO: ${{ inputs.repo }}
           ISSUE: ${{ inputs.issue }}
