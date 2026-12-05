@@ -1,10 +1,12 @@
 import { mkdirSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { PDFDocument } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import { cuotaMensual, ErrorPropuesta, generarPropuestaPdf, leerPlan, nombreArchivo, validarPeticion } from "./propuesta";
 
-const MUESTRA = "C:/Users/juank/AppData/Local/Temp/claude/C--Users-juank/f95d9abc-c184-4e05-bc03-a89bf78dcea8/scratchpad/propuesta-demo.pdf";
+// Muestra fuera del repo: carpeta temporal del sistema, o la ruta de PROPUESTA_DEMO si se define.
+const MUESTRA = process.env.PROPUESTA_DEMO || join(tmpdir(), "propuesta-demo.pdf");
 const HOY = new Date(2026, 9, 13);
 
 describe("propuesta PDF", () => {
