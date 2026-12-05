@@ -1,7 +1,7 @@
 import { manejar } from "@/lib/ruta";
 import { sincronizarTaller } from "@/lib/tallerSync";
 import { cargarIngresos } from "@/lib/datos";
-import { crearIngreso, modificarIngreso, borrarIngreso, type EntradaIngreso } from "@/lib/ingresosSrv";
+import { crearIngreso, crearPedido, modificarIngreso, borrarIngreso, type EntradaIngreso, type PosicionEntrada } from "@/lib/ingresosSrv";
 import { ErrorN8n } from "@/lib/n8n";
 
 export const dynamic = "force-dynamic";
@@ -10,8 +10,10 @@ export const maxDuration = 60;
 export const GET = manejar(async () => cargarIngresos());
 
 export const POST = manejar(async (req: Request) => {
-  const b = (await req.json()) as EntradaIngreso & { cobroInicial?: number | string; fechaCobro?: string };
-  const r = { ok: true, ...(await crearIngreso(b)) };
+  const b = (await req.json()) as EntradaIngreso & { cobroInicial?: number | string; fechaCobro?: string; posiciones?: PosicionEntrada[] };
+  // Varias posiciones (un pedido con varias líneas): un ingreso por posición, unidos por el nº de pedido.
+  const { posiciones, ...comun } = b;
+  const r = { ok: true, ...(Array.isArray(posiciones) && posiciones.length > 1 ? await crearPedido(comun, posiciones) : await crearIngreso(comun)) };
   await sincronizarTaller(); // y a la hoja «Trabajos taller»
   return r;
 });

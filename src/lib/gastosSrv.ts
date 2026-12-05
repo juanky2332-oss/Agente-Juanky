@@ -1,4 +1,5 @@
 import "server-only";
+import { origenActual } from "./historialRegistro";
 // Guardar un gasto en GestorIA: validación de importes, control de duplicados, PDF a Drive
 // y aviso por Telegram. Un solo sitio para la app y para las facturas que llegan por Telegram.
 import { nuevoId } from "./ruta";
@@ -104,7 +105,8 @@ export async function guardarGasto(b: EntradaGasto) {
   const { fila } = await anadirFila("GestorIA", { ...cols, [COLS.enlace]: enlace, [COLS.id]: id });
   let telegram = false;
   if (b.avisar !== false) {
-    const t = b.tipo === "ingreso" ? "💰 <b>Nuevo ingreso desde la app</b>" : "💶 <b>Nuevo gasto desde la app</b>";
+    const desde = origenActual() === "ERP" ? "el ERP" : "la app";
+    const t = b.tipo === "ingreso" ? `💰 <b>Nuevo ingreso desde ${desde}</b>` : `💶 <b>Nuevo gasto desde ${desde}</b>`;
     telegram = await avisarTelegram(
       `${t}\n${escHtml(b.proveedor || "")} · <b>${eur(num(cols[COLS.total]))}</b>\n${escHtml(b.concepto || "")}\n` +
         `${escHtml(cols[COLS.categoria] || "")}${cols[COLS.ambito] ? " · " + escHtml(cols[COLS.ambito]) : ""} · ${cols[COLS.fecha]} · <code>#G${fila}</code>` +

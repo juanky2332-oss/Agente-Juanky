@@ -1,8 +1,14 @@
 import "server-only";
 // Operaciones de escritura de ingresos y cobros. Las usan la app (/api/ingresos) y el bot de
 // Telegram (/api/bot/ingresos): una sola lógica, así los dos lados no pueden desincronizarse.
-import { leerTabla, leerRangos, aTabla, aObjeto, anadirFila, modificarPorId, modificarVariosPorId, borrarPorIds, siguienteId, filaPorId } from "./sheets";
+import { leerTabla, leerRangos, aTabla, aObjeto, anadirFila, anadirFilas, modificarPorId, modificarVariosPorId, borrarPorIds, siguienteId, filaPorId } from "./sheets";
 import { ErrorN8n, avisarTelegram, escHtml } from "./n8n";
+import { origenActual } from "./historialRegistro";
+
+/** Desde dónde se ha hecho (para los avisos y la columna ORIGEN): el ERP entra por /api/erp. */
+const esErp = () => origenActual() === "ERP";
+const desde = () => (esErp() ? "el ERP" : "la app");
+const origenApp = () => (esErp() ? "ERP" : "app");
 import {
   aCobro, aDestino, montarIngresos, NEGOCIOS, normId, nombreIngreso, conceptoConPorcentaje, escalarPagosCliente,
   type Ingreso, type Destino,
@@ -88,12 +94,86 @@ export async function crearIngreso(e: EntradaIngreso & { cobroInicial?: number |
   if (/^taller$/i.test(e.negocio || "") && /trabajo/i.test(e.tipo || "trabajo") && e.porcentaje === undefined && e.importe === undefined) e = { ...e, tipo: e.tipo || "trabajo", porcentaje: 10 };
   const cols = aColumnas(e);
   if (!cols.FECHA) cols.FECHA = isoAEs(hoyISO());
-  await anadirFila("Ingresos", { ...cols, ID: id, ORIGEN: avisar ? "app" : "telegram" }, t.cabecera);
+  await anadirFila("Ingresos", { ...cols, ID: id, ORIGEN: avisar ? origenApp() : "telegram" }, t.cabecera);
   let cobro: string | null = null;
   if (tieneNumero(e.cobroInicial) && leerImporte(e.cobroInicial) > 0) cobro = (await registrarCobro({ ingreso: id, importe: e.cobroInicial!, fecha: e.fechaCobro, destino: e.destinoCobro }, false)).id;
   if (avisar)
-    await avisarTelegram(`💰 <b>Nuevo ingreso desde la app</b>\n${linea({ id, negocio: cols.NEGOCIO as Ingreso["negocio"], cliente: cols.CLIENTE || "", concepto: cols.CONCEPTO, referencia: cols.REFERENCIA || "" })}\nImporte: <b>${cols.IMPORTE ? eur(num(cols.IMPORTE)) : "sin precio"}</b>${cobro ? `\nYa cobrado: ${eur(leerImporte(e.cobroInicial))}` : ""}`);
+    await avisarTelegram(`💰 <b>Nuevo ingreso desde ${desde()}</b>\n${linea({ id, negocio: cols.NEGOCIO as Ingreso["negocio"], cliente: cols.CLIENTE || "", concepto: cols.CONCEPTO, referencia: cols.REFERENCIA || "" })}\nImporte: <b>${cols.IMPORTE ? eur(num(cols.IMPORTE)) : "sin precio"}</b>${cobro ? `\nYa cobrado: ${eur(leerImporte(e.cobroInicial))}` : ""}`);
   return { id, cobro };
+}
+
+export interface PosicionEntrada { concepto?: string; unidades?: string | number; precioUnit?: number | string | null }
+
+/**
+ * Un pedido con varias posiciones (02-12-2026). Cada posición es un ingreso propio con el MISMO
+ * nº de pedido/OCC (o la misma referencia): así la hoja «Trabajos taller», el bot (que ya entiende
+ * «un pedido con varias líneas») y los cobros siguen funcionando igual, y cada línea queda con sus
+ * unidades × precio exactos. Se escribe todo de una sola vez (todas las líneas o ninguna).
+ */
+export async function crearPedido(
+  comun: EntradaIngreso & { cobroInicial?: number | string; fechaCobro?: string },
+  posiciones: PosicionEntrada[],
+) {
+  const pos = posiciones.filter((p) => String(p.concepto ?? "").trim() || tieneNumero(p.unidades) || tieneNumero(p.precioUnit));
+  if (pos.length < 2) throw new ErrorN8n("Un pedido con posiciones necesita al menos 2 líneas", 400);
+  if (pos.length > 40) throw new ErrorN8n("Como mucho 40 posiciones por pedido", 400);
+  if (!String(comun.referencia ?? "").trim())
+    throw new ErrorN8n("Pon el nº de pedido (o la OCC / referencia): es lo que une las posiciones entre sí", 400);
+  pos.forEach((p, k) => {
+    if (!String(p.concepto ?? "").trim()) throw new ErrorN8n(`La posición ${k + 1} no tiene descripción`, 400);
+  });
+  const t = await leerTabla("Ingresos");
+  const base = +siguienteId(t, "I").slice(1);
+  const filas: Record<string, string>[] = pos.map((p, k) => {
+    const cols = aColumnas({ ...comun, concepto: String(p.concepto).trim(), unidades: p.unidades ?? "", precioUnit: p.precioUnit ?? null, importe: undefined, totalTrabajo: undefined });
+    if (!cols.FECHA) cols.FECHA = isoAEs(hoyISO());
+    return { ...cols, ID: "I" + String(base + k).padStart(3, "0"), ORIGEN: origenApp() };
+  });
+  // El cobro inicial se reparte por orden entre las posiciones, sin pasarse de lo de cada una.
+  let resto = tieneNumero(comun.cobroInicial) ? leerImporte(comun.cobroInicial) : 0;
+  const totalTuyo = r2(filas.reduce((s, f) => s + (f.IMPORTE ? num(f.IMPORTE) : 0), 0));
+  if (resto > totalTuyo + 0.005) throw new ErrorN8n(`Has puesto ${eur(resto)} ya cobrados y lo tuyo del pedido es ${eur(totalTuyo)}`, 400);
+  await anadirFilas("Ingresos", filas, t.cabecera);
+  const cobros: Record<string, unknown>[] = [];
+  if (resto > 0.005) {
+    const tc = await leerTabla("Cobros");
+    let c = +siguienteId(tc, "C").slice(1);
+    const fecha = comun.fechaCobro ? fechaHoja(comun.fechaCobro) : isoAEs(hoyISO());
+    for (const f of filas) {
+      const parte = r2(Math.min(resto, f.IMPORTE ? num(f.IMPORTE) : 0));
+      if (parte <= 0.005) continue;
+      cobros.push({ ID: "C" + String(c++).padStart(3, "0"), INGRESO: f.ID, FECHA: fecha, IMPORTE: dec(parte), METODO: "", NOTAS: `cobro inicial del pedido ${comun.referencia}`, DESTINO: "yo" });
+      resto = r2(resto - parte);
+    }
+    await anadirFilas("Cobros", cobros, tc.cabecera);
+  }
+  const lineas = filas.map((f) => `• <code>#${f.ID}</code> ${escHtml(f.CONCEPTO)}${f.UNIDADES ? ` · ${escHtml(f.UNIDADES)} × ${f.PRECIO_UNIT ? eur(num(f.PRECIO_UNIT)) : "?"}` : ""} → <b>${f.IMPORTE ? eur(num(f.IMPORTE)) : "sin precio"}</b>`);
+  await avisarTelegram(`💰 <b>Nuevo pedido desde ${desde()}</b> (${filas.length} posiciones)\n${escHtml(filas[0].NEGOCIO)} · ${escHtml(comun.cliente || "")} · ${escHtml(String(comun.referencia))}\n${lineas.join("\n")}\nLo tuyo del pedido: <b>${eur(totalTuyo)}</b>${cobros.length ? `\nYa cobrado: ${eur(leerImporte(comun.cobroInicial))}` : ""}`);
+  return { ids: filas.map((f) => f.ID), id: filas[0].ID, cobros: cobros.length };
+}
+
+/** Te han pagado un pedido entero: un cobro por posición, por lo que le quede a cada una (una sola escritura). */
+export async function cobrarPedido(b: { ingresos: string[]; fecha?: string; metodo?: string; notas?: string }) {
+  const ids = [...new Set((b.ingresos || []).map((x) => normId(x)))];
+  if (!ids.length) throw new ErrorN8n("No hay posiciones que cobrar", 400);
+  const ings = await leerIngresos();
+  const sel = ids.map((id) => {
+    const i = ings.find((x) => x.id === id);
+    if (!i) throw new ErrorN8n(`#${id} ya no existe. Recarga.`, 404);
+    return i;
+  }).filter((i) => i.estado !== "anulado" && i.importe !== null && i.pendiente > 0.005);
+  if (!sel.length) throw new ErrorN8n("Ese pedido no tiene nada pendiente de cobro", 400);
+  const tc = await leerTabla("Cobros");
+  let c = +siguienteId(tc, "C").slice(1);
+  const fecha = b.fecha ? fechaHoja(b.fecha) : isoAEs(hoyISO());
+  const filas = sel.map((i) => ({ ID: "C" + String(c++).padStart(3, "0"), INGRESO: i.id, FECHA: fecha, IMPORTE: dec(i.pendiente), METODO: b.metodo || "", NOTAS: [b.notas, "pago del pedido entero"].filter(Boolean).join(" · "), DESTINO: "yo" }));
+  await anadirFilas("Cobros", filas, tc.cabecera);
+  const total = r2(sel.reduce((s, i) => s + i.pendiente, 0));
+  const despues = await leerIngresos();
+  const falla = sel.filter((i) => (despues.find((x) => x.id === i.id)?.cobrado ?? 0) <= i.cobrado);
+  if (falla.length) throw new ErrorN8n(`He escrito los cobros pero al releer no aparecen en ${falla.map((i) => "#" + i.id).join(", ")}. Revisa la hoja Cobros.`, 502);
+  await avisarTelegram(`✅ <b>Pedido cobrado entero desde ${desde()}</b>\n${sel.map((i) => `• ${linea(i)}: ${eur(i.pendiente)}`).join("\n")}\nTotal: <b>${eur(total)}</b>${b.metodo ? " (" + escHtml(b.metodo) + ")" : ""}`);
+  return { cobros: filas.length, total };
 }
 
 /** Lo que escribiría modificarIngreso (sin escribir nada). */
@@ -161,7 +241,7 @@ export async function previsualizarModificacion(id: string, e: EntradaIngreso) {
 
 export async function modificarIngreso(id: string, e: EntradaIngreso, avisar = true, clave?: string) {
   if (clave && huella(await filaActual(id)) !== clave.trim())
-    throw new ErrorN8n("Ese ingreso ha cambiado desde que te lo enseñé (quizá desde la app): vuelve a pedírmelo y te enseño cómo queda.", 409);
+    throw new ErrorN8n("Ese ingreso ha cambiado desde que te lo enseñé (quizá desde otra pantalla): vuelve a pedírmelo y te enseño cómo queda.", 409);
   const { cols, actual } = await planModificar(id, e);
   const { antes } = await modificarPorId("Ingresos", id, cols);
   if (actual && cols.IMPORTE && actual.importe) {
@@ -170,7 +250,7 @@ export async function modificarIngreso(id: string, e: EntradaIngreso, avisar = t
   }
   if (avisar) {
     const cambios = Object.entries(cols).filter(([k, v]) => (antes[k] || "") !== v).map(([k, v]) => `${k.toLowerCase()}: ${escHtml(antes[k] || "—")} → ${escHtml(v || "—")}`);
-    if (cambios.length) await avisarTelegram(`✏️ <b>Ingreso modificado desde la app</b> <code>#${id}</code>\n${cambios.join("\n")}`);
+    if (cambios.length) await avisarTelegram(`✏️ <b>Ingreso modificado desde ${desde()}</b> <code>#${id}</code>\n${cambios.join("\n")}`);
   }
   return { id };
 }
@@ -189,7 +269,7 @@ export async function borrarIngreso(id: string, avisar = true, clave?: string) {
   // Primero los cobros (si fallara a medias, quedaría un ingreso sin cobros, nunca cobros huérfanos).
   if (i.cobros.length) await borrarPorIds("Cobros", i.cobros.map((c) => c.id));
   await borrarPorIds("Ingresos", [id]);
-  if (avisar) await avisarTelegram(`🗑 <b>Ingreso borrado desde la app</b>\n${linea(i)}${i.cobros.length ? ` (y sus ${i.cobros.length} cobros)` : ""}`);
+  if (avisar) await avisarTelegram(`🗑 <b>Ingreso borrado desde ${desde()}</b>\n${linea(i)}${i.cobros.length ? ` (y sus ${i.cobros.length} cobros)` : ""}`);
   return { id, cobrosBorrados: i.cobros.length };
 }
 
@@ -223,7 +303,7 @@ export async function registrarCobro(b: { ingreso: string; importe?: number | st
   if (avisar)
     await avisarTelegram(
       destino === "yo"
-        ? `✅ <b>Cobro apuntado desde la app</b>\n${linea(i)}\nTe han pagado: <b>${eur(importe)}</b>${b.metodo ? " (" + escHtml(b.metodo) + ")" : ""}\n${despues.pendiente > 0.005 ? `Queda pendiente: <b>${eur(despues.pendiente)}</b>` : "🎉 Cobrado entero"}`
+        ? `✅ <b>Cobro apuntado desde ${desde()}</b>\n${linea(i)}\nTe han pagado: <b>${eur(importe)}</b>${b.metodo ? " (" + escHtml(b.metodo) + ")" : ""}\n${despues.pendiente > 0.005 ? `Queda pendiente: <b>${eur(despues.pendiente)}</b>` : "🎉 Cobrado entero"}`
         : `🏦 <b>El cliente ha pagado a Flownexion</b>\n${linea(i)}\nTu parte de ese pago: <b>${eur(importe)}</b>\nFlownexion te debe ahora de esto: <b>${eur(despues.debeFlownexion)}</b>`,
     );
   return { id, ingreso: i.id, importe, destino, pendiente: despues.pendiente, debeFlownexion: despues.debeFlownexion, estado: despues.estado };
@@ -246,7 +326,7 @@ export async function modificarCobro(id: string, b: { importe?: number | string;
     if (ing && ing.negocio !== "Flownexion") throw new ErrorN8n(`Ese pago es de ${ing.negocio}: ahí te pagan directo, no a través de Flownexion`, 400);
   }
   const { antes } = await modificarPorId("Cobros", id, c);
-  if (avisar) await avisarTelegram(`✏️ <b>Cobro modificado desde la app</b> <code>${id}</code> (de #${escHtml(antes.INGRESO)}): ${escHtml(antes.IMPORTE)} → ${escHtml(c.IMPORTE || antes.IMPORTE)} €${c.DESTINO && c.DESTINO !== (antes.DESTINO || "yo") ? ` · ahora: ${c.DESTINO === "flownexion" ? "cliente → Flownexion" : "a ti"}` : ""}`);
+  if (avisar) await avisarTelegram(`✏️ <b>Cobro modificado desde ${desde()}</b> <code>${id}</code> (de #${escHtml(antes.INGRESO)}): ${escHtml(antes.IMPORTE)} → ${escHtml(c.IMPORTE || antes.IMPORTE)} €${c.DESTINO && c.DESTINO !== (antes.DESTINO || "yo") ? ` · ahora: ${c.DESTINO === "flownexion" ? "cliente → Flownexion" : "a ti"}` : ""}`);
   return { id };
 }
 
@@ -256,6 +336,6 @@ export async function borrarCobro(id: string, avisar = true) {
   if (!f) throw new ErrorN8n(`El cobro ${id} ya no existe`, 404);
   const o = aObjeto(t, f.celdas);
   await borrarPorIds("Cobros", [id]);
-  if (avisar) await avisarTelegram(`↩️ <b>Cobro borrado desde la app</b>: ${escHtml(o.IMPORTE)} € de #${escHtml(o.INGRESO)}`);
+  if (avisar) await avisarTelegram(`↩️ <b>Cobro borrado desde ${desde()}</b>: ${escHtml(o.IMPORTE)} € de #${escHtml(o.INGRESO)}`);
   return { id };
 }

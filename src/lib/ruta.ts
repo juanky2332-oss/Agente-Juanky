@@ -8,7 +8,7 @@ import { guardarHistorial } from "./historial";
 /** Desde dónde llega el cambio (lo que se ve en el historial). */
 function origenDe(req: Request) {
   const p = new URL(req.url).pathname;
-  return p.startsWith("/api/bot/") ? "Telegram" : p.startsWith("/api/cron") ? "automático" : "app";
+  return p.startsWith("/api/bot/") ? "Telegram" : p.startsWith("/api/erp/") ? "ERP" : p.startsWith("/api/cron") ? "automático" : "app";
 }
 import { accesoPermitido, credencialesDe } from "./acceso";
 

@@ -29,6 +29,12 @@ describe("accesoPermitido (misma lógica en proxy y en manejar)", () => {
     expect(await accesoPermitido({ ruta: "/api/gastos", appKey: env.N8N_APP_KEY }, env)).toBe(false);
     expect(await accesoPermitido({ ruta: "/api/cron", appKey: env.N8N_APP_KEY }, env)).toBe(false);
   });
+  it("la misma clave abre /api/erp/* (ERP Juanky) y nada más", async () => {
+    expect(await accesoPermitido({ ruta: "/api/erp/ingresos", appKey: env.N8N_APP_KEY }, env)).toBe(true);
+    expect(await accesoPermitido({ ruta: "/api/erp/ingresos", appKey: "otra" }, env)).toBe(false);
+    expect(await accesoPermitido({ ruta: "/api/erp/ingresos" }, env)).toBe(false);
+    expect(await accesoPermitido({ ruta: "/api/ingresos", appKey: env.N8N_APP_KEY }, env)).toBe(false);
+  });
   it("sin N8N_APP_KEY configurada, una clave vacía no abre nada", async () => {
     expect(await accesoPermitido({ ruta: "/api/bot/gastos", appKey: "" }, {})).toBe(false);
   });

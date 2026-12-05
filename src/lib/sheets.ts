@@ -22,6 +22,7 @@ export const GID = {
   Programados: 728492008,
   "Filtros correo": 1270686954,
   Borradores: 276141440,
+  "Clientes ERP": 322314537,
 } as const;
 
 export type Celda = string;
