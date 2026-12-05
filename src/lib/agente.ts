@@ -177,6 +177,7 @@ export const CONFIG_INICIAL: Config = {
     "ERP-JUANKY": { nivel: "normal" },
     "ERP-MUESTRA": { nivel: "normal" },
     "presupuestos-ia": { nivel: "normal" },
+    TransformaNOTE: { nivel: "normal" },
     "Flownexion-chatbot-ejemplo": { nivel: "produccion", nota: "Cliente en producción" },
     "METAL-MECANICA-OROZCO-": { nivel: "produccion", nota: "Cliente en producción" },
   },
