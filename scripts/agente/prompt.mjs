@@ -26,8 +26,12 @@ function conFotos(cuerpo) {
     // Se guarda con su nombre original (logo.png…), sin el prefijo único.
     const destino = join(FOTOS_DIR, `${fotos.length + 1}-${r.replace(/^fotos\//, "").replace(/^[a-z0-9]+-[a-z0-9]+-/, "")}`);
     try {
-      const bytes = execFileSync("gh", ["api", "-H", "Accept: application/vnd.github.raw+json", `repos/${process.env.REPO}/contents/${r}?ref=${RAMA_FOTOS}`], { maxBuffer: 30 * 1024 * 1024 });
-      writeFileSync(destino, bytes);
+      // Ojo: `gh api` con la cabecera «raw» rompe los binarios («transform: short source buffer»).
+      // Se pide el blob en JSON (base64), que vale para archivos de hasta 100 MB.
+      const gh = (ruta) => JSON.parse(execFileSync("gh", ["api", ruta], { maxBuffer: 200 * 1024 * 1024 }).toString());
+      const { sha } = gh(`repos/${process.env.REPO}/contents/${r}?ref=${RAMA_FOTOS}`);
+      const blob = gh(`repos/${process.env.REPO}/git/blobs/${sha}`);
+      writeFileSync(destino, Buffer.from(blob.content, blob.encoding === "base64" ? "base64" : "utf8"));
       fotos.push(destino);
     } catch {
       console.error("No he podido descargar una foto adjunta");
@@ -76,11 +80,12 @@ ${produccion ? reglasProduccion : ""}
 - Haz los cambios directamente en los archivos. NO hagas commit, push ni PR: eso lo hace el sistema al terminar con lo que dejes en el directorio.
 - Si el proyecto tiene CLAUDE.md, AGENTS.md o README con normas, síguelas.
 - Comprueba tu trabajo: ejecuta los tests, el linter o el build que tenga el proyecto (instala dependencias si hace falta) y arregla lo que rompas.
+- OBLIGATORIO si hay package.json con script «build»: antes de terminar instala dependencias (npm ci, pnpm i… según el lockfile) y ejecuta el build. Si falla, arréglalo; nunca des por terminado un cambio que no compila (Vercel lo rechazaría). Si no puedes ejecutarlo, dilo claramente en tu respuesta.
 - No toques archivos .env ni secretos, ni .github/workflows. No escribas claves en el código.
 - Si te pide algo que no se puede hacer en el código (crear una clave, cambiar algo en Vercel, etc.), explícale paso a paso qué tiene que hacer él.
 - Si solo es una pregunta, contéstala sin cambiar archivos.
 - Si te adjunta fotos o archivos, lee bien qué quiere hacer con ellos:
-  · Si son para USARLOS en la app (un logo, el icono al instalarla en el móvil, una imagen de portada, un PDF descargable…), cópialos al sitio que corresponda del proyecto y conéctalos donde haga falta. Para iconos de una app web: genera los tamaños que pida el framework (p. ej. en Next.js app/icon.png 512×512, app/apple-icon.png 180×180, favicon y los iconos del manifest) y actualiza el manifest si lo hay. Tienes ImageMagick (\`convert\`) para recortar, redimensionar y convertir.
+  · Si son para USARLOS en la app (un logo, el icono al instalarla en el móvil, una imagen de portada, un PDF descargable…), cópialos al sitio que corresponda del proyecto y conéctalos donde haga falta. Para iconos de una app web: genera los tamaños que pida el framework (p. ej. en Next.js app/icon.png 512×512, app/apple-icon.png 180×180, favicon y los iconos del manifest) y actualiza el manifest si lo hay. Tienes ImageMagick (\`convert\`) para recortar, redimensionar y convertir. Guarda los PNG siempre con canal alfa (prefijo \`PNG32:\` en la salida) y crea el favicon.ico a partir de PNG32 (p. ej. 16, 32 y 48 px): Next.js no compila si el .ico lleva imágenes sin canal alfa.
   · Si son una captura, un diseño o un boceto de REFERENCIA, úsalos para entender lo que quiere ver, sin copiarlos al proyecto.
   · Si no está claro, elige lo más lógico y dilo en tu respuesta.
   Los adjuntos están fuera del repositorio (en una carpeta temporal): no dejes rutas a esa carpeta en el código.

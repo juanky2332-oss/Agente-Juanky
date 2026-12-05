@@ -55,7 +55,7 @@ si son una captura de referencia, solo los mira.
 | Vercel `OPENAI_API_KEY` (opcional) | pasar notas de voz a texto; sin ella se usa el dictado del navegador |
 | Vercel `AGENTE_REPO` (opcional) | `usuario/Agente-Juanky` si Vercel no expone `VERCEL_GIT_REPO_*` |
 | GitHub secreto `AGENTE_GH_TOKEN` | el mismo token de GitHub |
-| GitHub secreto `CLAUDE_CODE_OAUTH_TOKEN` | sale de `claude setup-token` (usa tu suscripción de Claude) |
+| GitHub secreto `CLAUDE_CODE_OAUTH_TOKEN` | sale de `claude setup-token` (usa tu suscripción de Claude; empieza por `sk-ant-oat`). En su lugar vale `ANTHROPIC_API_KEY` (clave de console.anthropic.com, `sk-ant-api…`, se paga por uso). Si falla, la tarea dice «La clave de Claude no es válida» |
 
 ## Desarrollo
 ```bash

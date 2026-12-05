@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Hace UNA tarea del agente (lo llama .github/workflows/agente.yml).
-# Entrada (entorno): GH_TOKEN, CLAUDE_CODE_OAUTH_TOKEN, AGENTE_REPOS, REPO (usuario/repo), ISSUE, DIRECTO.
+# Entrada (entorno): GH_TOKEN, CLAUDE_CODE_OAUTH_TOKEN o ANTHROPIC_API_KEY, AGENTE_REPOS, REPO (usuario/repo), ISSUE, DIRECTO.
 # Ojo: si este repositorio es público, los registros de Actions también lo son. Por eso aquí no se
 # imprime nada del código ni de la conversación: solo pasos y números.
 set -euo pipefail
@@ -12,6 +12,32 @@ MARCA='<!-- agente-juanky -->'
 [[ "$REPO" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || { echo "Repositorio no válido"; exit 2; }
 [[ "$ISSUE" =~ ^[0-9]+$ ]] || { echo "Tarea no válida"; exit 2; }
 NOMBRE="${REPO#*/}"
+
+# Clave de Claude: vale la de la suscripción (CLAUDE_CODE_OAUTH_TOKEN) o una de API (ANTHROPIC_API_KEY).
+# Se limpian espacios y saltos de línea, que se cuelan al copiar y pegar desde el móvil.
+CLAUDE_CODE_OAUTH_TOKEN="$(printf '%s' "${CLAUDE_CODE_OAUTH_TOKEN:-}" | tr -d '[:space:]')"
+ANTHROPIC_API_KEY="$(printf '%s' "${ANTHROPIC_API_KEY:-}" | tr -d '[:space:]')"
+# Una clave de API pegada en el secreto de la suscripción también se acepta.
+if [[ "$CLAUDE_CODE_OAUTH_TOKEN" == sk-ant-api* && -z "$ANTHROPIC_API_KEY" ]]; then
+  ANTHROPIC_API_KEY="$CLAUDE_CODE_OAUTH_TOKEN"; CLAUDE_CODE_OAUTH_TOKEN=""
+fi
+if [[ -n "$ANTHROPIC_API_KEY" ]]; then unset CLAUDE_CODE_OAUTH_TOKEN; export ANTHROPIC_API_KEY; else unset ANTHROPIC_API_KEY; export CLAUDE_CODE_OAUTH_TOKEN; fi
+if [[ -z "${ANTHROPIC_API_KEY:-}${CLAUDE_CODE_OAUTH_TOKEN:-}" ]]; then
+  echo "Falta la clave de Claude"
+  printf '%s' "Falta la clave de Claude. Crea en GitHub el secreto CLAUDE_CODE_OAUTH_TOKEN (o ANTHROPIC_API_KEY): mira el README, apartado Repositorios." > "${RUNNER_TEMP:-/tmp}/agente-motivo.txt"
+  exit 1
+fi
+# Para diagnosticar sin enseñar la clave: solo el tipo y la longitud.
+CLAVE="${ANTHROPIC_API_KEY:-${CLAUDE_CODE_OAUTH_TOKEN:-}}"
+case "$CLAVE" in sk-ant-oat*) TIPO="suscripción (sk-ant-oat…)";; sk-ant-api*) TIPO="API (sk-ant-api…)";; *) TIPO="formato desconocido: no empieza por sk-ant-";; esac
+echo "Clave de Claude: $TIPO, ${#CLAVE} caracteres"
+if [[ "$CLAVE" == github_pat_* || "$CLAVE" == ghp_* || "$CLAVE" == gho_* ]]; then
+  echo "En el secreto de Claude hay un token de GitHub"
+  printf '%s' "En el secreto CLAUDE_CODE_OAUTH_TOKEN has pegado un token de GitHub (empieza por github_pat_), no el de Claude.
+Cómo arreglarlo: en un ordenador con Claude Code ejecuta «claude setup-token», copia el token que sale (empieza por sk-ant-oat) y pégalo en GitHub → Agente-Juanky → Settings → Secrets and variables → Actions → CLAUDE_CODE_OAUTH_TOKEN → Update. Después dime «inténtalo otra vez»." > "${RUNNER_TEMP:-/tmp}/agente-motivo.txt"
+  exit 1
+fi
+unset CLAVE
 
 # ── 1. ¿Está en tu lista y con qué nivel? (la lista la guarda la app en la variable AGENTE_REPOS) ──
 NIVEL="$(NOMBRE="$NOMBRE" node -e '
@@ -64,17 +90,32 @@ RESPUESTA="$(node -e '
   try { j = JSON.parse(fs.readFileSync(process.argv[1], "utf8")); } catch {}
   process.stdout.write(String(j.result || "").trim());
 ' "$TMP/salida.json")"
-echo "Claude terminó (código $CODIGO)."
-if [[ -z "$RESPUESTA" ]]; then
-  [[ $CODIGO -ne 0 ]] && { echo "Claude Code falló sin respuesta"; tail -c 400 "$TMP/claude.err" | sed 's/[A-Za-z0-9_-]\{30,\}/***/g'; exit 1; }
-  RESPUESTA="He terminado, pero no he dejado mensaje."
+ES_ERROR="$(node -e '
+  const fs = require("fs"); let j = {};
+  try { j = JSON.parse(fs.readFileSync(process.argv[1], "utf8")); } catch {}
+  process.stdout.write(j.is_error ? String(j.subtype || "error") : "");
+' "$TMP/salida.json")"
+echo "Claude terminó (código $CODIGO${ES_ERROR:+, $ES_ERROR})."
+if [[ $CODIGO -ne 0 || -n "$ES_ERROR" ]]; then
+  # Claude Code no ha podido trabajar (clave caducada, sin saldo…): se cuenta el motivo en la tarea.
+  # El motivo es un mensaje de error de Claude Code, no código ni conversación; se tapan cadenas largas por si acaso.
+  MOTIVO="$( { [[ -n "$RESPUESTA" ]] && printf '%s' "$RESPUESTA" || tail -c 600 "$TMP/claude.err"; } | head -c 600 | sed 's/[A-Za-z0-9_-]\{30,\}/***/g')"
+  echo "Motivo: $MOTIVO"
+  if grep -qiE '401|authenticat|invalid (bearer|api key|x-api-key)|oauth token' <<<"$MOTIVO"; then
+    MOTIVO="La clave de Claude no es válida o ha caducado ($MOTIVO).
+Cómo arreglarlo: en un ordenador con Claude Code ejecuta «claude setup-token», copia el token que sale (empieza por sk-ant-oat) y pégalo en GitHub → Agente-Juanky → Settings → Secrets and variables → Actions → CLAUDE_CODE_OAUTH_TOKEN → Update. Después dime «inténtalo otra vez»."
+  fi
+  printf '%s' "$MOTIVO" > "${RUNNER_TEMP:-/tmp}/agente-motivo.txt"
+  exit 1
 fi
+[[ -n "$RESPUESTA" ]] || RESPUESTA="He terminado, pero no he dejado mensaje."
 
 # ── 5. Lo que nunca se sube (secretos y workflows) ──
 git reset --quiet -- . 2>/dev/null || true
 git checkout --quiet -- .github/workflows 2>/dev/null || true
-git ls-files --others --exclude-standard | grep -E '(^|/)\.env' | xargs -r rm -f
-git ls-files -m | grep -E '(^|/)\.env' | xargs -r git checkout --quiet --
+# (grep sin coincidencias devuelve 1: con pipefail tumbaría el script, de ahí el «|| true»)
+git ls-files --others --exclude-standard | { grep -E '(^|/)\.env' || true; } | xargs -r rm -f
+git ls-files -m | { grep -E '(^|/)\.env' || true; } | xargs -r git checkout --quiet --
 git add -A
 git reset --quiet -- '.github/workflows' 2>/dev/null || true
 

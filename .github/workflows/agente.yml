@@ -5,6 +5,7 @@
 #
 # Secretos (Settings → Secrets and variables → Actions → Secrets):
 #   CLAUDE_CODE_OAUTH_TOKEN  → sale de `claude setup-token` (usa tu suscripción de Claude)
+#   o bien ANTHROPIC_API_KEY → clave de console.anthropic.com (se paga por uso). Basta con una de las dos.
 #   AGENTE_GH_TOKEN          → token de GitHub con acceso a tus repositorios (el mismo GITHUB_TOKEN de Vercel)
 # Variable (pestaña Variables): AGENTE_REPOS → la gestiona la app (qué repos y con qué nivel).
 name: Agente
@@ -55,6 +56,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.AGENTE_GH_TOKEN }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           AGENTE_REPOS: ${{ vars.AGENTE_REPOS }}
           REPO: ${{ inputs.repo }}
           ISSUE: ${{ inputs.issue }}
@@ -69,5 +71,7 @@ jobs:
           ISSUE: ${{ inputs.issue }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          printf '%s\n\n%s\n\n%s\n' '<!-- agente-juanky -->' "⚠️ No he podido terminar esta tarea. Puedes pedírmelo otra vez o mirar qué ha pasado aquí: $RUN_URL" > /tmp/fallo.md
+          MOTIVO=""
+          [ -s "$RUNNER_TEMP/agente-motivo.txt" ] && MOTIVO="$(printf '\n\nClaude Code dice:\n%s' "$(sed 's/^/> /' "$RUNNER_TEMP/agente-motivo.txt")")"
+          printf '%s\n\n%s%s\n' '<!-- agente-juanky -->' "⚠️ No he podido terminar esta tarea. Puedes pedírmelo otra vez o mirar qué ha pasado aquí: $RUN_URL" "$MOTIVO" > /tmp/fallo.md
           gh api "repos/$REPO/issues/$ISSUE/comments" -F body=@/tmp/fallo.md >/dev/null || true
