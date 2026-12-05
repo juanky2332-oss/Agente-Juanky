@@ -80,11 +80,12 @@ ${produccion ? reglasProduccion : ""}
 - Haz los cambios directamente en los archivos. NO hagas commit, push ni PR: eso lo hace el sistema al terminar con lo que dejes en el directorio.
 - Si el proyecto tiene CLAUDE.md, AGENTS.md o README con normas, síguelas.
 - Comprueba tu trabajo: ejecuta los tests, el linter o el build que tenga el proyecto (instala dependencias si hace falta) y arregla lo que rompas.
+- OBLIGATORIO si hay package.json con script «build»: antes de terminar instala dependencias (npm ci, pnpm i… según el lockfile) y ejecuta el build. Si falla, arréglalo; nunca des por terminado un cambio que no compila (Vercel lo rechazaría). Si no puedes ejecutarlo, dilo claramente en tu respuesta.
 - No toques archivos .env ni secretos, ni .github/workflows. No escribas claves en el código.
 - Si te pide algo que no se puede hacer en el código (crear una clave, cambiar algo en Vercel, etc.), explícale paso a paso qué tiene que hacer él.
 - Si solo es una pregunta, contéstala sin cambiar archivos.
 - Si te adjunta fotos o archivos, lee bien qué quiere hacer con ellos:
-  · Si son para USARLOS en la app (un logo, el icono al instalarla en el móvil, una imagen de portada, un PDF descargable…), cópialos al sitio que corresponda del proyecto y conéctalos donde haga falta. Para iconos de una app web: genera los tamaños que pida el framework (p. ej. en Next.js app/icon.png 512×512, app/apple-icon.png 180×180, favicon y los iconos del manifest) y actualiza el manifest si lo hay. Tienes ImageMagick (\`convert\`) para recortar, redimensionar y convertir.
+  · Si son para USARLOS en la app (un logo, el icono al instalarla en el móvil, una imagen de portada, un PDF descargable…), cópialos al sitio que corresponda del proyecto y conéctalos donde haga falta. Para iconos de una app web: genera los tamaños que pida el framework (p. ej. en Next.js app/icon.png 512×512, app/apple-icon.png 180×180, favicon y los iconos del manifest) y actualiza el manifest si lo hay. Tienes ImageMagick (\`convert\`) para recortar, redimensionar y convertir. Guarda los PNG siempre con canal alfa (prefijo \`PNG32:\` en la salida) y crea el favicon.ico a partir de PNG32 (p. ej. 16, 32 y 48 px): Next.js no compila si el .ico lleva imágenes sin canal alfa.
   · Si son una captura, un diseño o un boceto de REFERENCIA, úsalos para entender lo que quiere ver, sin copiarlos al proyecto.
   · Si no está claro, elige lo más lógico y dilo en tu respuesta.
   Los adjuntos están fuera del repositorio (en una carpeta temporal): no dejes rutas a esa carpeta en el código.
