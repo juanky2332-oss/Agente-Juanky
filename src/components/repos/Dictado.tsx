@@ -1,6 +1,33 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { Boton, avisar, inputCls } from "@/components/ui";
+import { MAX_FOTOS } from "@/lib/agente";
+
+export interface Foto {
+  datos: string; // data URL (también sirve de miniatura)
+  tipo: string;
+}
+
+/** Reduce la foto (máx. 1600 px, JPEG) para que suba rápido con datos móviles. */
+async function prepararFoto(archivo: File): Promise<Foto> {
+  const url = URL.createObjectURL(archivo);
+  try {
+    const img = await new Promise<HTMLImageElement>((ok, mal) => {
+      const i = new Image();
+      i.onload = () => ok(i);
+      i.onerror = () => mal(new Error("No puedo abrir esa imagen"));
+      i.src = url;
+    });
+    const escala = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement("canvas");
+    c.width = Math.round(img.naturalWidth * escala);
+    c.height = Math.round(img.naturalHeight * escala);
+    c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
+    return { datos: c.toDataURL("image/jpeg", 0.85), tipo: "image/jpeg" };
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
 
 // Cuadro para pedirle cosas al agente: escribir o hablar.
 //   - Con OPENAI_API_KEY en el servidor (voz=true): graba una nota de voz y la pasa a texto.
@@ -23,9 +50,11 @@ const reconocedor = (): (new () => Reconocedor) | null => {
 export default function Dictado({
   voz, onEnviar, permitirDirecto, placeholder = "¿Qué quieres que haga? Escríbelo o pulsa 🎙 y habla…", textoBoton = "Enviar al agente", desactivado,
 }: {
-  voz: boolean; onEnviar: (texto: string, directo: boolean) => Promise<boolean>; permitirDirecto: boolean; placeholder?: string; textoBoton?: string; desactivado?: string;
+  voz: boolean; onEnviar: (texto: string, directo: boolean, fotos: Foto[]) => Promise<boolean>; permitirDirecto: boolean; placeholder?: string; textoBoton?: string; desactivado?: string;
 }) {
   const [texto, setTexto] = useState("");
+  const [fotos, setFotos] = useState<Foto[]>([]);
+  const elegirFotos = useRef<HTMLInputElement>(null);
   const [directo, setDirecto] = useState(false);
   const [estado, setEstado] = useState<"" | "grabando" | "dictando" | "transcribiendo" | "enviando">("");
   const [segundos, setSegundos] = useState(0);
@@ -109,13 +138,27 @@ export default function Dictado({
     avisar("Este navegador no deja dictar aquí: usa el micrófono del teclado del móvil.", "error");
   };
 
+  const anadirFotos = async (lista: FileList | null) => {
+    const archivos = Array.from(lista || []).filter((f) => f.type.startsWith("image/"));
+    if (!archivos.length) return;
+    const caben = MAX_FOTOS - fotos.length;
+    if (archivos.length > caben) avisar(`Como mucho ${MAX_FOTOS} fotos por mensaje`, "error");
+    try {
+      const nuevas = await Promise.all(archivos.slice(0, Math.max(0, caben)).map(prepararFoto));
+      setFotos((f) => [...f, ...nuevas].slice(0, MAX_FOTOS));
+    } catch (e) {
+      avisar((e as Error).message, "error");
+    }
+  };
+
   const enviar = async () => {
     const t = texto.trim();
     if (!t || estado) return;
     setEstado("enviando");
     try {
-      if (await onEnviar(t, permitirDirecto && directo)) {
+      if (await onEnviar(t, permitirDirecto && directo, fotos)) {
         setTexto("");
+        setFotos([]);
         setDirecto(false);
       }
     } finally {
@@ -136,7 +179,29 @@ export default function Dictado({
         onChange={(e) => setTexto(e.target.value)}
         disabled={estado === "enviando"}
       />
+      {fotos.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {fotos.map((f, i) => (
+            <div key={i} className="relative">
+              {/* eslint-disable-next-line @next/next/no-img-element -- miniatura local (data URL) */}
+              <img src={f.datos} alt={`Foto ${i + 1}`} className="h-20 w-20 rounded-lg border border-borde object-cover" />
+              <button type="button" onClick={() => setFotos((x) => x.filter((_, j) => j !== i))} aria-label="Quitar foto" className="absolute -right-1.5 -top-1.5 grid h-6 w-6 place-items-center rounded-full bg-black/75 text-xs text-white">✕</button>
+            </div>
+          ))}
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-2">
+        <input ref={elegirFotos} type="file" accept="image/*" multiple hidden onChange={(e) => (anadirFotos(e.target.files), (e.target.value = ""))} />
+        <button
+          type="button"
+          onClick={() => elegirFotos.current?.click()}
+          disabled={estado === "enviando" || fotos.length >= MAX_FOTOS}
+          aria-label="Adjuntar foto"
+          title="Adjuntar foto o captura"
+          className="pulsable grid h-11 w-11 place-items-center rounded-full border border-borde bg-card-2 text-lg disabled:opacity-50"
+        >
+          📷
+        </button>
         <button
           type="button"
           onClick={microfono}

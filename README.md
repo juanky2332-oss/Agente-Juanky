@@ -43,6 +43,8 @@ workflow `.github/workflows/agente.yml` (aquí, en Agente-Juanky), que clona el 
 (`scripts/agente/`), sube los cambios a `agente/tarea-N`, abre el PR y contesta en el issue. Al aceptar, la app
 fusiona el PR y Vercel publica. Solo cuentan los comentarios del dueño: lo que escriban otros en un repo público
 no le llega al agente. La lista de repos y su nivel se guardan en la variable de Actions `AGENTE_REPOS`.
+Fotos: con 📷 se adjuntan hasta 4 por mensaje (se reducen en el móvil). Se guardan en el propio repositorio, en la
+rama `agente-fotos` (sin código y con Vercel desactivado), y el agente las descarga y las mira antes de cambiar nada.
 
 | Dónde | Qué |
 |---|---|

@@ -51,7 +51,7 @@ ANTES="$(git rev-parse HEAD)"
 # ── 4. Conversación → instrucciones → Claude Code ──
 gh api "repos/$REPO/issues/$ISSUE" > "$TMP/issue.json"
 gh api "repos/$REPO/issues/$ISSUE/comments?per_page=100" > "$TMP/coms.json"
-DUENO="$DUENO" REPO="$REPO" RAMA="$RAMA" BASE="$BASE" NIVEL="$NIVEL" NOTA="$NOTA" ACCIONES_PREVIAS="$PREVIAS" \
+FOTOS_DIR="$TMP/fotos" DUENO="$DUENO" REPO="$REPO" RAMA="$RAMA" BASE="$BASE" NIVEL="$NIVEL" NOTA="$NOTA" ACCIONES_PREVIAS="$PREVIAS" \
   node "$AQUI/prompt.mjs" "$TMP/issue.json" "$TMP/coms.json" > "$TMP/prompt.md"
 
 echo "Claude Code trabajando…"

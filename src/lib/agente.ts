@@ -29,6 +29,36 @@ export interface Mensaje {
   de: "yo" | "agente";
   texto: string;
   fecha: string; // ISO
+  fotos: string[]; // rutas en la rama RAMA_FOTOS del repositorio
+}
+
+// ───────────── fotos adjuntas ─────────────
+// Las fotos se guardan en el MISMO repositorio (así un repo privado las mantiene privadas), en una
+// rama aparte sin código (RAMA_FOTOS), y el mensaje lleva una marca con sus rutas. El workflow las
+// descarga para que Claude Code las vea; la app las enseña a través de /api/repos/[repo]/foto.
+export const RAMA_FOTOS = "agente-fotos";
+export const MAX_FOTOS = 4;
+const MARCA_FOTOS = /<!-- agente-fotos: (\[[^\]]*\]) -->/;
+const RUTA_FOTO = /^fotos\/[A-Za-z0-9._-]{1,80}\.(jpg|png|webp)$/;
+export const rutaFotoValida = (r: unknown): r is string => typeof r === "string" && RUTA_FOTO.test(r);
+
+/** Separa del cuerpo de un mensaje las fotos adjuntas (marca + enlaces para verlas en GitHub). */
+export function separarFotos(cuerpo: string): { texto: string; fotos: string[] } {
+  const m = cuerpo.match(MARCA_FOTOS);
+  if (!m) return { texto: cuerpo.trim(), fotos: [] };
+  let fotos: string[] = [];
+  try {
+    fotos = (JSON.parse(m[1]) as unknown[]).filter(rutaFotoValida).slice(0, MAX_FOTOS);
+  } catch {}
+  const texto = cuerpo.slice(0, m.index).replace(/\n*(!\[[^\]]*\]\([^)]*\)\s*)+$/, "").trim();
+  return { texto, fotos };
+}
+
+/** Cuerpo de un mensaje con fotos: texto, miniaturas visibles en GitHub y la marca para la app y el agente. */
+export function cuerpoConFotos(texto: string, fotos: string[], repoCompleto: string): string {
+  if (!fotos.length) return texto;
+  const enlaces = fotos.map((f, i) => `![foto ${i + 1}](https://github.com/${repoCompleto}/blob/${RAMA_FOTOS}/${f}?raw=true)`).join("\n");
+  return `${texto}\n\n${enlaces}\n\n<!-- agente-fotos: ${JSON.stringify(fotos)} -->`;
 }
 
 interface ComentarioGh {
@@ -44,12 +74,12 @@ interface ComentarioGh {
 export function mensajesDe(issue: ComentarioGh, comentarios: ComentarioGh[], dueno: string): Mensaje[] {
   const out: Mensaje[] = [];
   const propio = (c: ComentarioGh) => (c.user?.login || "").toLowerCase() === dueno.toLowerCase();
-  if (propio(issue) && issue.body?.trim()) out.push({ de: "yo", texto: issue.body.trim(), fecha: issue.created_at });
+  if (propio(issue) && issue.body?.trim()) out.push({ de: "yo", ...separarFotos(issue.body), fecha: issue.created_at });
   for (const c of comentarios) {
     if (!propio(c) || !c.body?.trim()) continue;
     const b = c.body.trim();
-    if (b.startsWith(MARCA)) out.push({ de: "agente", texto: b.slice(MARCA.length).trim(), fecha: c.created_at });
-    else out.push({ de: "yo", texto: b, fecha: c.created_at });
+    if (b.startsWith(MARCA)) out.push({ de: "agente", texto: b.slice(MARCA.length).trim(), fecha: c.created_at, fotos: [] });
+    else out.push({ de: "yo", ...separarFotos(b), fecha: c.created_at });
   }
   return out.sort((a, b) => a.fecha.localeCompare(b.fecha));
 }

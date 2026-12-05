@@ -1,6 +1,6 @@
 import "server-only";
 import { gh, login, repoAgente, leerConfiguracion, asegurarConfiguracion, ErrorGitHub, type IssueGh, type RepoGh } from "./github";
-import { ETIQUETA, WORKFLOW, enConfig, estadoDe, estadoLista, mensajesDe, nombreValido, permisoOk, tituloDe, ultimoPr, ultimoRun, type ConfigRepo, type PrGh, type RunGh } from "./agente";
+import { ETIQUETA, MAX_FOTOS, RAMA_FOTOS, WORKFLOW, cuerpoConFotos, enConfig, estadoDe, estadoLista, mensajesDe, nombreValido, permisoOk, tituloDe, ultimoPr, ultimoRun, type ConfigRepo, type PrGh, type RunGh } from "./agente";
 
 // Lo que hacen las rutas /api/repos/* contra GitHub. Toda la seguridad por nivel se decide AQUÍ
 // (en el servidor), no en la pantalla: la pantalla solo la refleja.
@@ -123,22 +123,75 @@ export async function lanzarAgente(e: Elegido, n: number, directo: boolean) {
 }
 
 /** Crea la tarea (issue) y lanza el agente. Si el repositorio tiene los issues apagados, los enciende. */
-export async function nuevaTarea(e: Elegido, texto: string, directo: boolean, confirmar?: string) {
+// ───────────── fotos adjuntas ─────────────
+export interface FotoNueva {
+  datos: string; // base64 (sin «data:…;base64,»)
+  tipo: string; // image/jpeg | image/png | image/webp
+}
+const EXT: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
+
+/** Comprueba las fotos ANTES de crear nada (tipo, tamaño y número). */
+export function validarFotos(fotos: unknown): FotoNueva[] {
+  if (fotos === undefined || fotos === null) return [];
+  if (!Array.isArray(fotos)) throw new ErrorGitHub("Fotos mal enviadas", 400);
+  if (fotos.length > MAX_FOTOS) throw new ErrorGitHub(`Como mucho ${MAX_FOTOS} fotos por mensaje`, 400);
+  return fotos.map((f) => {
+    const o = (f || {}) as Partial<FotoNueva>;
+    if (typeof o.datos !== "string" || !EXT[o.tipo || ""]) throw new ErrorGitHub("Solo se admiten fotos JPG, PNG o WebP", 400);
+    if (o.datos.length > 4_000_000) throw new ErrorGitHub("Una foto es demasiado grande", 413);
+    return { datos: o.datos.replace(/^data:[^,]+,/, ""), tipo: o.tipo! };
+  });
+}
+
+/** Rama sin código solo para fotos. Lleva un vercel.json que evita que Vercel intente publicarla. */
+async function asegurarRamaFotos(full: string) {
+  const existe = await gh(`/repos/${full}/git/ref/heads/${RAMA_FOTOS}`).then(() => true, () => false);
+  if (existe) return;
+  const tree = await gh<{ sha: string }>(`/repos/${full}/git/trees`, {
+    method: "POST",
+    body: {
+      tree: [
+        { path: "LEEME.md", mode: "100644", type: "blob", content: "Fotos que adjuntas al agente desde la app Juanky. No es código: no hace falta tocar esta rama.\n" },
+        { path: "vercel.json", mode: "100644", type: "blob", content: JSON.stringify({ git: { deploymentEnabled: false } }, null, 2) + "\n" },
+      ],
+    },
+  });
+  const commit = await gh<{ sha: string }>(`/repos/${full}/git/commits`, { method: "POST", body: { message: "Rama de fotos del agente", tree: tree.sha, parents: [] } });
+  await gh(`/repos/${full}/git/refs`, { method: "POST", body: { ref: `refs/heads/${RAMA_FOTOS}`, sha: commit.sha } }).catch((err) => {
+    if (!(err instanceof ErrorGitHub && /already exists|422/.test(err.message))) throw err;
+  });
+}
+
+/** Sube las fotos (una a una: cada una es un commit en la rama de fotos) y devuelve sus rutas. */
+async function subirFotos(e: Elegido, fotos: FotoNueva[]): Promise<string[]> {
+  if (!fotos.length) return [];
+  await asegurarRamaFotos(e.full);
+  const rutas: string[] = [];
+  for (const f of fotos) {
+    const ruta = `fotos/${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}.${EXT[f.tipo]}`;
+    await gh(`/repos/${e.full}/contents/${ruta}`, { method: "PUT", body: { message: "Foto para el agente", content: f.datos, branch: RAMA_FOTOS } });
+    rutas.push(ruta);
+  }
+  return rutas;
+}
+
+export async function nuevaTarea(e: Elegido, texto: string, directo: boolean, confirmar?: string, fotos: FotoNueva[] = []) {
   exigirPermiso(e, confirmar);
   if (e.repo.archived) throw new ErrorGitHub("Ese repositorio está archivado: desarchívalo para pedirle cambios.", 409);
   if (!e.repo.has_issues) await gh(`/repos/${e.full}`, { method: "PATCH", body: { has_issues: true } });
   await gh(`/repos/${e.full}/labels`, { method: "POST", body: { name: ETIQUETA, color: "7c3aed", description: "Tareas del agente de la app Juanky" } }).catch(() => null);
-  const issue = await gh<IssueGh>(`/repos/${e.full}/issues`, { method: "POST", body: { title: tituloDe(texto), body: texto, labels: [ETIQUETA] } });
+  const cuerpo = cuerpoConFotos(texto, await subirFotos(e, fotos), e.full);
+  const issue = await gh<IssueGh>(`/repos/${e.full}/issues`, { method: "POST", body: { title: tituloDe(texto), body: cuerpo, labels: [ETIQUETA] } });
   await lanzarAgente(e, issue.number, directo);
   return issue.number;
 }
 
-export async function seguirTarea(e: Elegido, n: number, texto: string, directo: boolean, confirmar?: string) {
+export async function seguirTarea(e: Elegido, n: number, texto: string, directo: boolean, confirmar?: string, fotos: FotoNueva[] = []) {
   exigirPermiso(e, confirmar);
   if (e.repo.archived) throw new ErrorGitHub("Ese repositorio está archivado.", 409);
   const issue = await gh<IssueGh>(`/repos/${e.full}/issues/${n}`);
   if (issue.state === "closed") await gh(`/repos/${e.full}/issues/${n}`, { method: "PATCH", body: { state: "open" } });
-  await gh(`/repos/${e.full}/issues/${n}/comments`, { method: "POST", body: { body: texto } });
+  await gh(`/repos/${e.full}/issues/${n}/comments`, { method: "POST", body: { body: cuerpoConFotos(texto, await subirFotos(e, fotos), e.full) } });
   await lanzarAgente(e, n, directo);
 }
 
