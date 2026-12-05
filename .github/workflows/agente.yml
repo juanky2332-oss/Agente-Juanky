@@ -1,0 +1,73 @@
+# Agente de repositorios de la app Juanky.
+# La app (pantalla Repositorios) lo lanza con workflow_dispatch para UNA tarea (issue) de UNO de tus
+# repositorios. Clona ese repositorio, ejecuta Claude Code con tu petición, sube los cambios a la rama
+# agente/tarea-N, abre o actualiza el PR y contesta en la tarea. Todo lo hace scripts/agente/ejecutar.sh.
+#
+# Secretos (Settings → Secrets and variables → Actions → Secrets):
+#   CLAUDE_CODE_OAUTH_TOKEN  → sale de `claude setup-token` (usa tu suscripción de Claude)
+#   AGENTE_GH_TOKEN          → token de GitHub con acceso a tus repositorios (el mismo GITHUB_TOKEN de Vercel)
+# Variable (pestaña Variables): AGENTE_REPOS → la gestiona la app (qué repos y con qué nivel).
+name: Agente
+run-name: "Agente · ${{ inputs.repo }}#${{ inputs.issue }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      repo:
+        description: "usuario/repositorio"
+        required: true
+        type: string
+      issue:
+        description: "Número de la tarea (issue)"
+        required: true
+        type: string
+      directo:
+        description: "true = fusionar sin esperar al OK (nunca en producción)"
+        required: false
+        default: "false"
+        type: string
+
+# Una sola ejecución a la vez por tarea: si mandas otra instrucción, espera a la anterior.
+concurrency:
+  group: agente-${{ inputs.repo }}-${{ inputs.issue }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  trabajar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/agente
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Instalar Claude Code
+        run: npm install -g @anthropic-ai/claude-code >/dev/null 2>&1 && claude --version
+
+      - name: Trabajar en la tarea
+        env:
+          GH_TOKEN: ${{ secrets.AGENTE_GH_TOKEN }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          AGENTE_REPOS: ${{ vars.AGENTE_REPOS }}
+          REPO: ${{ inputs.repo }}
+          ISSUE: ${{ inputs.issue }}
+          DIRECTO: ${{ inputs.directo }}
+        run: bash scripts/agente/ejecutar.sh
+
+      - name: Avisar si algo ha fallado
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.AGENTE_GH_TOKEN }}
+          REPO: ${{ inputs.repo }}
+          ISSUE: ${{ inputs.issue }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          printf '%s\n\n%s\n\n%s\n' '<!-- agente-juanky -->' "⚠️ No he podido terminar esta tarea. Puedes pedírmelo otra vez o mirar qué ha pasado aquí: $RUN_URL" > /tmp/fallo.md
+          gh api "repos/$REPO/issues/$ISSUE/comments" -F body=@/tmp/fallo.md >/dev/null || true
