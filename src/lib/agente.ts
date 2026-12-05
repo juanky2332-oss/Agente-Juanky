@@ -29,6 +29,48 @@ export interface Mensaje {
   de: "yo" | "agente";
   texto: string;
   fecha: string; // ISO
+  fotos: string[]; // rutas en la rama RAMA_FOTOS del repositorio
+}
+
+// ───────────── fotos adjuntas ─────────────
+// Las fotos se guardan en el MISMO repositorio (así un repo privado las mantiene privadas), en una
+// rama aparte sin código (RAMA_FOTOS), y el mensaje lleva una marca con sus rutas. El workflow las
+// descarga para que Claude Code las vea; la app las enseña a través de /api/repos/[repo]/foto.
+export const RAMA_FOTOS = "agente-fotos";
+export const MAX_FOTOS = 4;
+const MARCA_FOTOS = /<!-- agente-fotos: (\[[^\]]*\]) -->/;
+// Adjuntos admitidos (fotos y archivos). Nada ejecutable ni HTML.
+export const EXTENSIONES = ["png", "jpg", "jpeg", "webp", "gif", "svg", "ico", "pdf", "txt", "md", "csv", "json"] as const;
+const RUTA_FOTO = new RegExp(`^fotos/[A-Za-z0-9._-]{1,120}\\.(${EXTENSIONES.join("|")})$`);
+export const rutaFotoValida = (r: unknown): r is string => typeof r === "string" && RUTA_FOTO.test(r);
+export const esImagen = (ruta: string) => /\.(png|jpe?g|webp|gif|svg|ico)$/i.test(ruta);
+/** Nombre legible del adjunto: «fotos/mxa1-k3j-logo.png» → «logo.png». */
+export const nombreAdjunto = (ruta: string) => ruta.replace(/^fotos\//, "").replace(/^[a-z0-9]+-[a-z0-9]+-/, "");
+/** Nombre de archivo seguro (sin rutas ni caracteres raros), conservando la extensión. */
+export function nombreSeguro(nombre: string) {
+  const limpio = nombre.normalize("NFD").replace(/[\u0300-\u036f]/g, "").split(/[\\/]/).pop()!.replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^[-.]+/, "");
+  return limpio.slice(-80) || "archivo";
+}
+
+/** Separa del cuerpo de un mensaje las fotos adjuntas (marca + enlaces para verlas en GitHub). */
+export function separarFotos(cuerpo: string): { texto: string; fotos: string[] } {
+  const m = cuerpo.match(MARCA_FOTOS);
+  if (!m) return { texto: cuerpo.trim(), fotos: [] };
+  let fotos: string[] = [];
+  try {
+    fotos = (JSON.parse(m[1]) as unknown[]).filter(rutaFotoValida).slice(0, MAX_FOTOS);
+  } catch {}
+  const texto = cuerpo.slice(0, m.index).replace(/\n*((!?\[[^\]]*\]\([^)]*\)|📎)\s*)+$/, "").trim();
+  return { texto, fotos };
+}
+
+/** Cuerpo de un mensaje con fotos: texto, miniaturas visibles en GitHub y la marca para la app y el agente. */
+export function cuerpoConFotos(texto: string, fotos: string[], repoCompleto: string): string {
+  if (!fotos.length) return texto;
+  const enlaces = fotos
+    .map((f, i) => (esImagen(f) ? `![foto ${i + 1}](https://github.com/${repoCompleto}/blob/${RAMA_FOTOS}/${f}?raw=true)` : `📎 [${nombreAdjunto(f)}](https://github.com/${repoCompleto}/blob/${RAMA_FOTOS}/${f})`))
+    .join("\n");
+  return `${texto}\n\n${enlaces}\n\n<!-- agente-fotos: ${JSON.stringify(fotos)} -->`;
 }
 
 interface ComentarioGh {
@@ -44,12 +86,12 @@ interface ComentarioGh {
 export function mensajesDe(issue: ComentarioGh, comentarios: ComentarioGh[], dueno: string): Mensaje[] {
   const out: Mensaje[] = [];
   const propio = (c: ComentarioGh) => (c.user?.login || "").toLowerCase() === dueno.toLowerCase();
-  if (propio(issue) && issue.body?.trim()) out.push({ de: "yo", texto: issue.body.trim(), fecha: issue.created_at });
+  if (propio(issue) && issue.body?.trim()) out.push({ de: "yo", ...separarFotos(issue.body), fecha: issue.created_at });
   for (const c of comentarios) {
     if (!propio(c) || !c.body?.trim()) continue;
     const b = c.body.trim();
-    if (b.startsWith(MARCA)) out.push({ de: "agente", texto: b.slice(MARCA.length).trim(), fecha: c.created_at });
-    else out.push({ de: "yo", texto: b, fecha: c.created_at });
+    if (b.startsWith(MARCA)) out.push({ de: "agente", texto: b.slice(MARCA.length).trim(), fecha: c.created_at, fotos: [] });
+    else out.push({ de: "yo", ...separarFotos(b), fecha: c.created_at });
   }
   return out.sort((a, b) => a.fecha.localeCompare(b.fecha));
 }

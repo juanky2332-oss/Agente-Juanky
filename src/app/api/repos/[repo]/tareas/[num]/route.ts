@@ -1,6 +1,6 @@
 import { manejar } from "@/lib/ruta";
 import { gh, ErrorGitHub } from "@/lib/github";
-import { elegido, exigirPermiso, seguirTarea, tareaCompleta } from "@/lib/agenteSrv";
+import { elegido, exigirPermiso, seguirTarea, tareaCompleta, validarFotos } from "@/lib/agenteSrv";
 
 export const maxDuration = 30;
 type Ctx = { params: Promise<{ repo: string; num: string }> };
@@ -13,7 +13,7 @@ async function abrir(ctx: Ctx) {
 }
 
 // GET   → conversación, estado y PR de la tarea
-// POST  { texto, directo?, confirmar? } → nueva instrucción en la misma tarea (el agente sigue sobre su rama)
+// POST  { texto, directo?, confirmar?, fotos? } → nueva instrucción en la misma tarea (el agente sigue sobre su rama)
 // PATCH { cerrar: true }    → cerrar la tarea sin más
 export const GET = manejar(async (_req: Request, ctx: Ctx) => {
   const { e, n } = await abrir(ctx);
@@ -22,9 +22,9 @@ export const GET = manejar(async (_req: Request, ctx: Ctx) => {
 
 export const POST = manejar(async (req: Request, ctx: Ctx) => {
   const { e, n } = await abrir(ctx);
-  const { texto, directo, confirmar } = (await req.json()) as { texto?: string; directo?: boolean; confirmar?: string };
+  const { texto, directo, confirmar, fotos } = (await req.json()) as { texto?: string; directo?: boolean; confirmar?: string; fotos?: unknown };
   if (!texto?.trim()) throw new ErrorGitHub("Escribe o dicta qué quieres que haga", 400);
-  await seguirTarea(e, n, texto.trim().slice(0, 20000), !!directo, confirmar);
+  await seguirTarea(e, n, texto.trim().slice(0, 20000), !!directo, confirmar, validarFotos(fotos));
   return { ok: true };
 });
 

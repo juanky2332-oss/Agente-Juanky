@@ -2,10 +2,40 @@
 // Uso: node prompt.mjs <issue.json> <comentarios.json>  (resto por variables de entorno)
 // Mismas reglas que src/lib/agente.ts → mensajesDe(): solo cuenta lo que escribe el dueño, y lo que
 // empieza por MARCA es una respuesta anterior del agente.
-import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 
 const MARCA = "<!-- agente-juanky -->";
+// Fotos adjuntas: misma marca y rutas que src/lib/agente.ts (separarFotos / RAMA_FOTOS).
+const MARCA_FOTOS = /<!-- agente-fotos: (\[[^\]]*\]) -->/;
+const RUTA_FOTO = /^fotos\/[A-Za-z0-9._-]{1,120}\.(png|jpg|jpeg|webp|gif|svg|ico|pdf|txt|md|csv|json)$/;
+const RAMA_FOTOS = "agente-fotos";
+const FOTOS_DIR = process.env.FOTOS_DIR || "/tmp/agente-fotos";
 const [, , fIssue, fComs] = process.argv;
+/** Quita del texto la marca y las miniaturas, y descarga las fotos para que Claude las vea. */
+function conFotos(cuerpo) {
+  const m = cuerpo.match(MARCA_FOTOS);
+  if (!m) return { texto: cuerpo.trim(), fotos: [] };
+  let rutas = [];
+  try { rutas = JSON.parse(m[1]).filter((r) => typeof r === "string" && RUTA_FOTO.test(r)).slice(0, 4); } catch {}
+  const texto = cuerpo.slice(0, m.index).replace(/\n*((!?\[[^\]]*\]\([^)]*\)|📎)\s*)+$/, "").trim();
+  mkdirSync(FOTOS_DIR, { recursive: true });
+  const fotos = [];
+  for (const r of rutas) {
+    // Se guarda con su nombre original (logo.png…), sin el prefijo único.
+    const destino = join(FOTOS_DIR, `${fotos.length + 1}-${r.replace(/^fotos\//, "").replace(/^[a-z0-9]+-[a-z0-9]+-/, "")}`);
+    try {
+      const bytes = execFileSync("gh", ["api", "-H", "Accept: application/vnd.github.raw+json", `repos/${process.env.REPO}/contents/${r}?ref=${RAMA_FOTOS}`], { maxBuffer: 30 * 1024 * 1024 });
+      writeFileSync(destino, bytes);
+      fotos.push(destino);
+    } catch {
+      console.error("No he podido descargar una foto adjunta");
+    }
+  }
+  return { texto, fotos };
+}
+
 const { DUENO = "", REPO = "", RAMA = "", BASE = "", NIVEL = "normal", NOTA = "", ACCIONES_PREVIAS = "" } = process.env;
 
 const issue = JSON.parse(readFileSync(fIssue, "utf8"));
@@ -13,11 +43,11 @@ const coms = JSON.parse(readFileSync(fComs, "utf8"));
 const propio = (c) => (c.user?.login || "").toLowerCase() === DUENO.toLowerCase();
 
 const mensajes = [];
-if (propio(issue) && issue.body?.trim()) mensajes.push({ de: "Juanky", texto: issue.body.trim(), fecha: issue.created_at });
+if (propio(issue) && issue.body?.trim()) mensajes.push({ de: "Juanky", ...conFotos(issue.body), fecha: issue.created_at });
 for (const c of coms) {
   if (!propio(c) || !c.body?.trim()) continue;
   const b = c.body.trim();
-  mensajes.push(b.startsWith(MARCA) ? { de: "Tú (agente)", texto: b.slice(MARCA.length).trim(), fecha: c.created_at } : { de: "Juanky", texto: b, fecha: c.created_at });
+  mensajes.push(b.startsWith(MARCA) ? { de: "Tú (agente)", texto: b.slice(MARCA.length).trim(), fecha: c.created_at, fotos: [] } : { de: "Juanky", ...conFotos(b), fecha: c.created_at });
 }
 mensajes.sort((a, b) => a.fecha.localeCompare(b.fecha));
 const ultimo = [...mensajes].reverse().find((m) => m.de === "Juanky");
@@ -26,6 +56,7 @@ if (!ultimo) {
   process.exit(3);
 }
 const anteriores = mensajes.slice(0, mensajes.lastIndexOf(ultimo));
+const verFotos = (m) => (m.fotos?.length ? `\n\n[Adjunta ${m.fotos.length} archivo(s). Ábrelos con la herramienta Read y míralos con atención antes de cambiar nada: ${m.fotos.join(", ")}]` : "");
 
 const produccion = NIVEL === "produccion";
 const reglasProduccion = `
@@ -48,10 +79,15 @@ ${produccion ? reglasProduccion : ""}
 - No toques archivos .env ni secretos, ni .github/workflows. No escribas claves en el código.
 - Si te pide algo que no se puede hacer en el código (crear una clave, cambiar algo en Vercel, etc.), explícale paso a paso qué tiene que hacer él.
 - Si solo es una pregunta, contéstala sin cambiar archivos.
+- Si te adjunta fotos o archivos, lee bien qué quiere hacer con ellos:
+  · Si son para USARLOS en la app (un logo, el icono al instalarla en el móvil, una imagen de portada, un PDF descargable…), cópialos al sitio que corresponda del proyecto y conéctalos donde haga falta. Para iconos de una app web: genera los tamaños que pida el framework (p. ej. en Next.js app/icon.png 512×512, app/apple-icon.png 180×180, favicon y los iconos del manifest) y actualiza el manifest si lo hay. Tienes ImageMagick (\`convert\`) para recortar, redimensionar y convertir.
+  · Si son una captura, un diseño o un boceto de REFERENCIA, úsalos para entender lo que quiere ver, sin copiarlos al proyecto.
+  · Si no está claro, elige lo más lógico y dilo en tu respuesta.
+  Los adjuntos están fuera del repositorio (en una carpeta temporal): no dejes rutas a esa carpeta en el código.
 ${ACCIONES_PREVIAS ? `\n## Lo que ya hay en esta rama\n${ACCIONES_PREVIAS}\n` : ""}
-${anteriores.length ? `## Conversación hasta ahora\n${anteriores.map((m) => `### ${m.de}\n${m.texto}`).join("\n\n")}\n` : ""}
+${anteriores.length ? `## Conversación hasta ahora\n${anteriores.map((m) => `### ${m.de}\n${m.texto}${verFotos(m)}`).join("\n\n")}\n` : ""}
 ## Lo que te pide ahora
-${ultimo.texto}
+${ultimo.texto}${verFotos(ultimo)}
 
 ## Tu respuesta final
 Termina con un mensaje corto en español, para leer en el móvil y sin jerga técnica: qué has hecho, cómo comprobarlo y si necesitas algo de él. Si no has cambiado nada, di por qué.`;

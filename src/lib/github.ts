@@ -46,6 +46,15 @@ export async function gh<T = unknown>(ruta: string, op: { method?: string; body?
   return j as T;
 }
 
+/** Contenido crudo de un archivo (p. ej. una foto adjunta), sin pasar por JSON. */
+export async function ghArchivo(ruta: string): Promise<Response> {
+  const token = process.env.GITHUB_TOKEN;
+  if (!token) throw new ErrorGitHub("Falta GITHUB_TOKEN en Vercel.", 503);
+  const r = await fetch(API + ruta, { headers: { authorization: `Bearer ${token}`, accept: "application/vnd.github.raw+json", "x-github-api-version": "2022-11-28" }, cache: "no-store" });
+  if (!r.ok) throw new ErrorGitHub(`GitHub no devuelve el archivo (${r.status})`, r.status === 404 ? 404 : 502);
+  return r;
+}
+
 /** Igual que gh() pero devuelve null si GitHub dice 404 (p. ej. variable aún no creada). */
 export async function ghSiExiste<T>(ruta: string): Promise<T | null> {
   try {

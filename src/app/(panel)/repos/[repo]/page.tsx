@@ -3,9 +3,9 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { useApi, Tarjeta, Boton, Cargando, FalloCarga, Titulo, Vacio, Modal, llamar, avisar, inputCls } from "@/components/ui";
-import Dictado from "@/components/repos/Dictado";
+import Dictado, { type Foto } from "@/components/repos/Dictado";
 import { usePermiso } from "@/components/repos/Permiso";
-import { ESTADOS, haceCuanto, type Estado, type Mensaje, type Nivel } from "@/lib/agente";
+import { ESTADOS, esImagen, haceCuanto, nombreAdjunto, type Estado, type Mensaje, type Nivel } from "@/lib/agente";
 
 interface Ficha {
   voz: boolean;
@@ -47,11 +47,11 @@ export default function RepoDetalle() {
   if (!datos) return null;
   const r = datos.repo;
 
-  const enviar = async (texto: string, directo: boolean) => {
+  const enviar = async (texto: string, directo: boolean, fotos: Foto[]) => {
     const confirmar = await pedirPermiso("enviar una petición al agente");
     if (confirmar === null) return false;
     try {
-      const x = await llamar<{ numero: number }>(`/api/repos/${encodeURIComponent(r.nombre)}/tareas`, "POST", { texto, directo, confirmar });
+      const x = await llamar<{ numero: number }>(`/api/repos/${encodeURIComponent(r.nombre)}/tareas`, "POST", { texto, directo, confirmar, fotos });
       avisar("Enviado. El agente se pone a trabajar (tarda unos minutos).");
       setPedir(false);
       recargar();
@@ -85,7 +85,7 @@ export default function RepoDetalle() {
 
       <div className="grid gap-4 lg:grid-cols-[1.4fr_1fr]">
         <div className="grid gap-4 content-start">
-          <Tarjeta titulo="Pedir un cambio" sub={prod ? "Cambios mínimos, tests obligatorios y siempre con tu OK" : "Escribe o dicta. El agente prepara los cambios y te los enseña antes de aplicarlos."}>
+          <Tarjeta titulo="Pedir un cambio" sub={prod ? "Cambios mínimos, tests obligatorios y siempre con tu OK" : "Escribe, dicta o adjunta fotos y archivos (📎). El agente prepara los cambios y te los enseña antes de aplicarlos."}>
             {prod && !pedir ? (
               <Boton onClick={() => setPedir(true)} disabled={r.archivado}>✋ Quiero pedirle algo</Boton>
             ) : (
@@ -219,8 +219,8 @@ function Tarea({ repo, numero, voz, prod, pedirPermiso, cerrar }: { repo: string
   const decidir = (a: "aceptar" | "descartar") =>
     accion(a, a === "aceptar" ? "ACEPTAR y aplicar estos cambios" : "descartar estos cambios", (confirmar) =>
       llamar(`/api/repos/${encodeURIComponent(repo)}/pr/${datos!.pr!.numero}`, "POST", { accion: a, confirmar }));
-  const seguir = (texto: string, directo: boolean) =>
-    accion("seguir", "enviar otra instrucción al agente", (confirmar) => llamar(base, "POST", { texto, directo, confirmar }).then(() => ({ mensaje: "Enviado. El agente sigue con esta tarea." })));
+  const seguir = (texto: string, directo: boolean, fotos: Foto[]) =>
+    accion("seguir", "enviar otra instrucción al agente", (confirmar) => llamar(base, "POST", { texto, directo, confirmar, fotos }).then(() => ({ mensaje: "Enviado. El agente sigue con esta tarea." })));
   const cerrarTarea = () => accion("cerrar", "cerrar la tarea", (confirmar) => llamar(base, "PATCH", { cerrar: true, confirmar }).then(() => ({ mensaje: "Tarea cerrada" })));
 
   const pr = datos?.pr;
@@ -241,6 +241,21 @@ function Tarea({ repo, numero, voz, prod, pedirPermiso, cerrar }: { repo: string
               <div key={i} className={`flex ${m.de === "yo" ? "justify-end" : "justify-start"}`}>
                 <div className={`max-w-[92%] rounded-2xl px-4 py-2.5 ${m.de === "yo" ? "bg-acento text-white rounded-br-md" : "bg-card-2 rounded-bl-md"}`}>
                   {m.de === "yo" ? <p className="whitespace-pre-wrap text-sm">{m.texto}</p> : <TextoAgente texto={m.texto} />}
+                  {m.fotos.length > 0 && (
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {m.fotos.map((f) => {
+                        const url = `/api/repos/${encodeURIComponent(repo)}/foto?ruta=${encodeURIComponent(f)}`;
+                        return esImagen(f) ? (
+                          <a key={f} href={url} target="_blank" rel="noopener noreferrer">
+                            {/* eslint-disable-next-line @next/next/no-img-element -- la sirve nuestra API con el token (repos privados) */}
+                            <img src={url} alt={nombreAdjunto(f)} loading="lazy" className="h-24 w-24 rounded-lg border border-white/30 bg-white/80 object-contain" />
+                          </a>
+                        ) : (
+                          <a key={f} href={url} target="_blank" rel="noopener noreferrer" className="rounded-lg border border-white/30 px-2.5 py-1.5 text-xs underline">📄 {nombreAdjunto(f)}</a>
+                        );
+                      })}
+                    </div>
+                  )}
                   <div className={`mt-1 text-right text-[10px] ${m.de === "yo" ? "text-white/70" : "text-txt-3"}`}>{haceCuanto(m.fecha)}</div>
                 </div>
               </div>

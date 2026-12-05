@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MARCA, enConfig, estadoDe, estadoLista, leerConfig, mensajesDe, nombreValido, tituloDe, ultimoPr, ultimoRun, type PrGh, type RunGh } from "./agente";
+import { MARCA, cuerpoConFotos, nombreAdjunto, nombreSeguro, separarFotos, enConfig, estadoDe, estadoLista, leerConfig, mensajesDe, nombreValido, tituloDe, ultimoPr, ultimoRun, type PrGh, type RunGh } from "./agente";
 
 const yo = "juanky";
 const c = (login: string, body: string, created_at: string) => ({ user: { login }, body, created_at });
@@ -21,8 +21,8 @@ describe("mensajesDe", () => {
 });
 
 describe("estadoDe", () => {
-  const pedido = [{ de: "yo" as const, texto: "haz X", fecha: "2026-12-01T10:00:00Z" }];
-  const respuesta = [...pedido, { de: "agente" as const, texto: "Hecho", fecha: "2026-12-01T10:05:00Z" }];
+  const pedido = [{ de: "yo" as const, texto: "haz X", fecha: "2026-12-01T10:00:00Z", fotos: [] }];
+  const respuesta = [...pedido, { de: "agente" as const, texto: "Hecho", fecha: "2026-12-01T10:05:00Z", fotos: [] }];
   const run = (status: string, conclusion: string | null, created_at = "2026-12-01T10:00:05Z"): RunGh => ({ status, conclusion, created_at });
   const pr = (state: "open" | "closed", merged_at: string | null = null): PrGh => ({ number: 3, state, merged_at, html_url: "", created_at: "2026-12-01T10:04:00Z", head: { ref: "agente/tarea-1" } });
 
@@ -66,5 +66,36 @@ describe("configuración", () => {
     expect(nombreValido("Agente-Juanky")).toBe(true);
     expect(nombreValido("../etc")).toBe(false);
     expect(tituloDe("  arregla el login\nque falla en el móvil")).toBe("arregla el login");
+  });
+});
+
+describe("fotos", () => {
+  it("ida y vuelta: el texto queda limpio y las rutas se recuperan", () => {
+    const cuerpo = cuerpoConFotos("Cambia la cabecera\ncomo en la foto", ["fotos/a1.jpg", "fotos/b2.png"], "juanky/app");
+    expect(cuerpo).toContain("![foto 1](https://github.com/juanky/app/blob/agente-fotos/fotos/a1.jpg?raw=true)");
+    expect(separarFotos(cuerpo)).toEqual({ texto: "Cambia la cabecera\ncomo en la foto", fotos: ["fotos/a1.jpg", "fotos/b2.png"] });
+  });
+  it("descarta rutas raras y aguanta marcas rotas", () => {
+    expect(separarFotos('hola <!-- agente-fotos: ["../secreto.env","fotos/ok.webp"] -->').fotos).toEqual(["fotos/ok.webp"]);
+    expect(separarFotos("hola <!-- agente-fotos: [roto] -->").fotos).toEqual([]);
+    expect(separarFotos("sin fotos")).toEqual({ texto: "sin fotos", fotos: [] });
+  });
+  it("las fotos llegan a la conversación", () => {
+    const m = mensajesDe({ user: { login: "yo" }, body: cuerpoConFotos("mira", ["fotos/x.jpg"], "yo/r"), created_at: "2026-12-01T10:00:00Z" }, [], "yo");
+    expect(m[0]).toMatchObject({ texto: "mira", fotos: ["fotos/x.jpg"] });
+  });
+});
+
+describe("archivos adjuntos", () => {
+  it("logos y documentos: imagen como miniatura, archivo como enlace, y se recuperan", () => {
+    const cuerpo = cuerpoConFotos("Pon este logo como icono", ["fotos/m1-ab-logo.png", "fotos/m2-cd-menu.pdf"], "j/app");
+    expect(cuerpo).toContain("![foto 1](");
+    expect(cuerpo).toContain("📎 [menu.pdf](");
+    expect(separarFotos(cuerpo)).toEqual({ texto: "Pon este logo como icono", fotos: ["fotos/m1-ab-logo.png", "fotos/m2-cd-menu.pdf"] });
+  });
+  it("no admite tipos peligrosos y limpia nombres", () => {
+    expect(separarFotos('x <!-- agente-fotos: ["fotos/a.html","fotos/b.sh","fotos/ok.svg"] -->').fotos).toEqual(["fotos/ok.svg"]);
+    expect(nombreSeguro("../../Mi Logo Ñoño.PNG")).toBe("Mi-Logo-Nono.PNG");
+    expect(nombreAdjunto("fotos/mxa1wm0p-jtetws-logo.png")).toBe("logo.png");
   });
 });
