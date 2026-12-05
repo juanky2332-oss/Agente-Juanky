@@ -30,6 +30,28 @@ Regla de la casa: **las cifras las calcula el código** (`src/lib/finanzas.ts`,
 | `APP_PASSWORD` | contraseña de entrada al panel |
 | `AUTH_SECRET` | secreto para firmar la cookie de sesión (32+ caracteres) |
 
+## Repositorios (agente de GitHub con Claude Code)
+Pantalla **Repositorios**: solo salen los repositorios que elijas (los demás, en «＋ Añadir»), en dos grupos:
+- **Mis proyectos** (normal): le pides cambios escribiendo o por voz; el agente abre un PR y tú dices «Acepto».
+  Con «Aplicar sin preguntarme» lo fusiona solo.
+- **Clientes en producción**: solo consulta. Cualquier acción (pedir, aceptar, descartar, cerrar) pide permiso
+  escribiendo el nombre del repositorio, también en el servidor. El agente hace cambios mínimos con tests
+  obligatorios, nunca fusiona solo y no se puede aceptar si fallan las comprobaciones. No se archivan ni borran desde aquí.
+
+Cómo funciona: cada petición es un *issue* con la etiqueta `agente-juanky` en ese repositorio. La app lanza el
+workflow `.github/workflows/agente.yml` (aquí, en Agente-Juanky), que clona el repo, ejecuta Claude Code
+(`scripts/agente/`), sube los cambios a `agente/tarea-N`, abre el PR y contesta en el issue. Al aceptar, la app
+fusiona el PR y Vercel publica. Solo cuentan los comentarios del dueño: lo que escriban otros en un repo público
+no le llega al agente. La lista de repos y su nivel se guardan en la variable de Actions `AGENTE_REPOS`.
+
+| Dónde | Qué |
+|---|---|
+| Vercel `GITHUB_TOKEN` | token *fine-grained* con todos tus repos: Contents, Pull requests, Issues, Actions, Variables (lectura y escritura) y Administration (solo para archivar/borrar) |
+| Vercel `OPENAI_API_KEY` (opcional) | pasar notas de voz a texto; sin ella se usa el dictado del navegador |
+| Vercel `AGENTE_REPO` (opcional) | `usuario/Agente-Juanky` si Vercel no expone `VERCEL_GIT_REPO_*` |
+| GitHub secreto `AGENTE_GH_TOKEN` | el mismo token de GitHub |
+| GitHub secreto `CLAUDE_CODE_OAUTH_TOKEN` | sale de `claude setup-token` (usa tu suscripción de Claude) |
+
 ## Desarrollo
 ```bash
 npm install
