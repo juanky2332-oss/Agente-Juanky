@@ -30,7 +30,14 @@ fi
 # Para diagnosticar sin enseñar la clave: solo el tipo y la longitud.
 CLAVE="${ANTHROPIC_API_KEY:-${CLAUDE_CODE_OAUTH_TOKEN:-}}"
 case "$CLAVE" in sk-ant-oat*) TIPO="suscripción (sk-ant-oat…)";; sk-ant-api*) TIPO="API (sk-ant-api…)";; *) TIPO="formato desconocido: no empieza por sk-ant-";; esac
-echo "Clave de Claude: $TIPO, ${#CLAVE} caracteres"; unset CLAVE
+echo "Clave de Claude: $TIPO, ${#CLAVE} caracteres"
+if [[ "$CLAVE" == github_pat_* || "$CLAVE" == ghp_* || "$CLAVE" == gho_* ]]; then
+  echo "En el secreto de Claude hay un token de GitHub"
+  printf '%s' "En el secreto CLAUDE_CODE_OAUTH_TOKEN has pegado un token de GitHub (empieza por github_pat_), no el de Claude.
+Cómo arreglarlo: en un ordenador con Claude Code ejecuta «claude setup-token», copia el token que sale (empieza por sk-ant-oat) y pégalo en GitHub → Agente-Juanky → Settings → Secrets and variables → Actions → CLAUDE_CODE_OAUTH_TOKEN → Update. Después dime «inténtalo otra vez»." > "${RUNNER_TEMP:-/tmp}/agente-motivo.txt"
+  exit 1
+fi
+unset CLAVE
 
 # ── 1. ¿Está en tu lista y con qué nivel? (la lista la guarda la app en la variable AGENTE_REPOS) ──
 NIVEL="$(NOMBRE="$NOMBRE" node -e '
